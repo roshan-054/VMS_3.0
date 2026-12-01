@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   FileSpreadsheet,
   Download,
@@ -18,15 +18,35 @@ import {
   Clock
 } from 'lucide-react';
 import { requestApi } from '../lib/api';
-import { fmtDate } from '../lib/dateFormat';
+import { fmtDate, fmtDateTime, dateMs } from '../lib/dateFormat';
+import { isAdmin, isMasterAdmin } from '../lib/permissions';
+import type { User } from '../types';
+
+// Date/time columns (Timestamp, Packed At, ...) show as DD-MMM-YY HH:mm:ss in local time,
+// on screen and in CSV/Excel. Sorting still uses the real time.
+const isDateColumn = (h: string) => /timestamp|date|(^|\s)at$|time$/i.test(h.trim());
+const ISO_LIKE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}|$)/;
+function reportCellText(h: string, v: unknown): string {
+  if (v === null || v === undefined) return '';
+  if (isDateColumn(h) && (v instanceof Date || (typeof v === 'string' && ISO_LIKE.test(v.trim())))) {
+    const s = typeof v === 'string' ? v.trim() : '';
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? fmtDate(s) : fmtDateTime(v as Date | string, true);
+  }
+  return String(v);
+}
+
+// Calendar day in the browser's own time zone (toISOString would give the UTC day,
+// which is yesterday in India before 05:30).
+const localDay = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 interface ReportsProps {
   onShowToast: (msg: string, type: 'info' | 'success' | 'error') => void;
 }
 
 export const Reports: React.FC<ReportsProps> = ({ onShowToast }) => {
-  const today = new Date().toISOString().slice(0, 10);
-  const lastWeek = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const today = localDay(new Date());
+  const lastWeek = localDay(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000));
 
   const [datePreset, setDatePreset] = useState<'today' | 'yesterday' | '7days' | '14days' | '30days' | 'thisMonth' | 'lastMonth' | 'custom'>('today');
   const [fromDate, setFromDate] = useState(today);
@@ -34,6 +54,31 @@ export const Reports: React.FC<ReportsProps> = ({ onShowToast }) => {
   const [platformFilter, setPlatformFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [packerFilter, setPackerFilter] = useState('');
+  const [registeredUsers, setRegisteredUsers] = useState<User[]>([]);
+
+  // Same packer list as Order Processing: approved packer (non-admin) accounts.
+  // Admin accounts are listed separately so their own recordings can still be filtered.
+  useEffect(() => {
+    let alive = true;
+    requestApi<{ users: User[] }>('getUsers', {})
+      .then((res) => {
+        if (alive && res && Array.isArray(res.users)) setRegisteredUsers(res.users);
+      })
+      .catch((e) => console.warn('Could not load packer list for Reports:', e));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const { packerUsers, adminUsers } = useMemo(() => {
+    const approved = registeredUsers.filter((u) => u.email && (u.status === 'Approved' || !u.status));
+    const isAdm = (u: User) => isAdmin(u) || isMasterAdmin(u) || u.role === 'Admin' || u.role === 'Super Admin';
+    const byName = (a: User, b: User) => (a.name || a.email).localeCompare(b.name || b.email);
+    return {
+      packerUsers: approved.filter((u) => !isAdm(u)).sort(byName),
+      adminUsers: approved.filter(isAdm).sort(byName),
+    };
+  }, [registeredUsers]);
   const [statusFilter, setStatusFilter] = useState('all');
   const [videoFilter, setVideoFilter] = useState('all');
 
@@ -47,35 +92,35 @@ export const Reports: React.FC<ReportsProps> = ({ onShowToast }) => {
   const handleDatePresetChange = (preset: typeof datePreset) => {
     setDatePreset(preset);
     const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
+    const todayStr = localDay(now);
 
     if (preset === 'today') {
       setFromDate(todayStr);
       setToDate(todayStr);
     } else if (preset === 'yesterday') {
       const y = new Date(Date.now() - 86400000);
-      const yStr = y.toISOString().slice(0, 10);
+      const yStr = localDay(y);
       setFromDate(yStr);
       setToDate(yStr);
     } else if (preset === '7days') {
       const d = new Date(Date.now() - 7 * 86400000);
-      setFromDate(d.toISOString().slice(0, 10));
+      setFromDate(localDay(d));
       setToDate(todayStr);
     } else if (preset === '14days') {
       const d = new Date(Date.now() - 14 * 86400000);
-      setFromDate(d.toISOString().slice(0, 10));
+      setFromDate(localDay(d));
       setToDate(todayStr);
     } else if (preset === '30days') {
       const d = new Date(Date.now() - 30 * 86400000);
-      setFromDate(d.toISOString().slice(0, 10));
+      setFromDate(localDay(d));
       setToDate(todayStr);
     } else if (preset === 'thisMonth') {
-      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+      const firstDay = localDay(new Date(now.getFullYear(), now.getMonth(), 1));
       setFromDate(firstDay);
       setToDate(todayStr);
     } else if (preset === 'lastMonth') {
-      const firstDayLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString().slice(0, 10);
-      const lastDayLastMonth = new Date(now.getFullYear(), now.getMonth(), 0).toISOString().slice(0, 10);
+      const firstDayLastMonth = localDay(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+      const lastDayLastMonth = localDay(new Date(now.getFullYear(), now.getMonth(), 0));
       setFromDate(firstDayLastMonth);
       setToDate(lastDayLastMonth);
     }
@@ -198,7 +243,9 @@ export const Reports: React.FC<ReportsProps> = ({ onShowToast }) => {
     if (inTableSearch.trim()) {
       const q = inTableSearch.toLowerCase().trim();
       list = list.filter((r) =>
-        Object.values(r).some((val) => String(val || '').toLowerCase().includes(q))
+        Object.entries(r).some(([k, val]) =>
+          String(val || '').toLowerCase().includes(q) || reportCellText(k, val).toLowerCase().includes(q)
+        )
       );
     }
 
@@ -206,7 +253,9 @@ export const Reports: React.FC<ReportsProps> = ({ onShowToast }) => {
       list.sort((a, b) => {
         const valA = a[sortColumn] ?? '';
         const valB = b[sortColumn] ?? '';
-        const comp = String(valA).localeCompare(String(valB), undefined, { numeric: true });
+        const comp = isDateColumn(sortColumn) && dateMs(valA) && dateMs(valB)
+          ? dateMs(valA) - dateMs(valB)
+          : String(valA).localeCompare(String(valB), undefined, { numeric: true });
         return sortDirection === 'asc' ? comp : -comp;
       });
     }
@@ -257,7 +306,7 @@ export const Reports: React.FC<ReportsProps> = ({ onShowToast }) => {
       ...displayRows.map((row) =>
         headers
           .map((h) => {
-            const val = String(row[h] ?? '').replace(/"/g, '""');
+            const val = reportCellText(h, row[h]).replace(/"/g, '""');
             return `"${val}"`;
           })
           .join(',')
@@ -284,7 +333,10 @@ export const Reports: React.FC<ReportsProps> = ({ onShowToast }) => {
     try {
       const XLSX = await import('xlsx');
       const wb = XLSX.utils.book_new();
-      const ws = XLSX.utils.json_to_sheet(displayRows, { header: reportHeaders });
+      const sheetRows = displayRows.map((r) =>
+        Object.fromEntries(reportHeaders.map((h) => [h, isDateColumn(h) ? reportCellText(h, r[h]) : r[h]]))
+      );
+      const ws = XLSX.utils.json_to_sheet(sheetRows, { header: reportHeaders });
       XLSX.utils.book_append_sheet(wb, ws, 'Audit Report');
       XLSX.writeFile(wb, `Packing_Audit_Report_${fromDate}_to_${toDate}.xlsx`);
       onShowToast('Excel Report (.xlsx) exported successfully!', 'success');
@@ -438,13 +490,28 @@ export const Reports: React.FC<ReportsProps> = ({ onShowToast }) => {
           {/* Packer Operator */}
           <div>
             <label className="block text-[11px] font-bold text-slate-600 mb-1">Packer Filter</label>
-            <input
-              type="text"
-              placeholder="e.g. packer@vms"
+            <select
+              id="report-packer-filter"
               value={packerFilter}
               onChange={(e) => setPackerFilter(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-slate-800 focus:bg-white focus:outline-none"
-            />
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:bg-white focus:outline-none"
+            >
+              <option value="">All Packers</option>
+              {packerUsers.map((u) => (
+                <option key={u.email} value={u.email}>
+                  {u.name ? `${u.name} (${u.email})` : u.email}
+                </option>
+              ))}
+              {adminUsers.length > 0 && (
+                <optgroup label="Admins">
+                  {adminUsers.map((u) => (
+                    <option key={u.email} value={u.email}>
+                      {u.name ? `${u.name} (${u.email})` : u.email}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
           </div>
 
           {/* Video Attachment Filter */}
@@ -618,7 +685,7 @@ export const Reports: React.FC<ReportsProps> = ({ onShowToast }) => {
                       {rIdx + 1}
                     </td>
                     {reportHeaders.map((h, cIdx) => {
-                      const val = String(row[h] ?? '');
+                      const val = reportCellText(h, row[h]);
                       const isLink = val.startsWith('http://') || val.startsWith('https://');
                       const isDriveId = h === 'Drive File ID' && val.length > 5;
                       const isOrderId = h === 'Order ID';
