@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Users, Radio, Video, PackageCheck, ScanLine, WifiOff, Search, RefreshCw, Clock, X } from 'lucide-react';
+import { Users, Radio, Video, PackageCheck, ScanLine, WifiOff, Search, RefreshCw, Clock, X, Download, FileSpreadsheet } from 'lucide-react';
 import { requestApi } from '../lib/api';
 import { fmtDate, fmtDateTime } from '../lib/dateFormat';
 import { useStationReports, stationCounts, type StationReport } from './LiveStationQueues';
@@ -119,6 +119,46 @@ const OpenList: React.FC<{
   const orderRows = orders.filter((o) => !f || o.orderId.toLowerCase().includes(f) || o.platform.toLowerCase().includes(f));
   const uploadRows = uploads.filter((u) => !f || u.orderId.toLowerCase().includes(f) || u.status.includes(f));
   const total = kind === 'orders' ? orderTotal : uploads.length;
+
+  /** The rows shown (after "Find an order"), as a table for the download. */
+  const downloadTable = (): { headers: string[]; rows: string[][] } => {
+    if (kind === 'orders') {
+      return {
+        headers: ['Order ID', 'Platform', 'Assigned Packer', 'Assigned', 'Age'],
+        rows: orderRows.map((o) => [o.orderId, o.platform || '', name, o.at ? fmtDateTime(new Date(o.at)) : '', o.at ? ageShort(now - o.at) : '']),
+      };
+    }
+    return {
+      headers: ['Order ID', 'Status', 'Packer', 'Since', 'Age', 'Error'],
+      rows: uploadRows.map((u) => [u.orderId, u.status + (u.where === 'sheet' ? ' (Sheet)' : ''), name, u.at ? fmtDateTime(new Date(u.at)) : '', u.at ? ageShort(now - u.at) : '', u.error || '']),
+    };
+  };
+  const fileBase = () =>
+    `${kind === 'orders' ? 'Pending_orders' : 'Unfinished_uploads'}_${String(name).replace(/[^A-Za-z0-9._-]+/g, '_')}_${fmtDate(new Date())}`;
+  const downloadCsv = () => {
+    const { headers, rows } = downloadTable();
+    const cell = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
+    const csv = '\uFEFF' + [headers, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileBase() + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const downloadExcel = async () => {
+    const { headers, rows } = downloadTable();
+    const XLSX = await import('xlsx');
+    const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    ws['!cols'] = headers.map((h) => ({ wch: h === 'Order ID' ? 24 : h === 'Error' ? 40 : 18 }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, kind === 'orders' ? 'Pending orders' : 'Unfinished uploads');
+    XLSX.writeFile(wb, fileBase() + '.xlsx');
+  };
+  const shownCount = (kind === 'orders' ? orderRows : uploadRows).length;
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/30 flex items-start sm:items-center justify-center p-4 overflow-y-auto">
     <div ref={ref} id="live-team-open-list" data-kind={kind} role="dialog" aria-label={kind === 'orders' ? 'Pending orders' : 'Unfinished uploads'}
@@ -131,8 +171,20 @@ const OpenList: React.FC<{
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
-      <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find an order" data-filter
-        className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg" />
+      <div className="flex items-center gap-1.5">
+        <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find an order" data-filter
+          className="flex-1 min-w-0 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg" />
+        <button type="button" onClick={downloadCsv} disabled={shownCount === 0} data-download="csv"
+          title={`Download these ${shownCount} as CSV`}
+          className="shrink-0 px-2 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 flex items-center gap-1 cursor-pointer disabled:opacity-50">
+          <Download className="w-3.5 h-3.5" /> CSV
+        </button>
+        <button type="button" onClick={() => { downloadExcel().catch(() => undefined); }} disabled={shownCount === 0} data-download="xlsx"
+          title={`Download these ${shownCount} as Excel`}
+          className="shrink-0 px-2 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50">
+          <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
+        </button>
+      </div>
       <div className="max-h-[60vh] overflow-y-auto overflow-x-hidden">
         <table className="w-full text-xs">
           <thead className="sticky top-0 bg-white text-slate-500">

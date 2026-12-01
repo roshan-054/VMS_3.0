@@ -49,6 +49,7 @@ const ROUTES: Record<string, Route> = {
   saveOrderManifestsBatch: { kind: 'write', run: R('saveOrderManifestsBatch_'), manifest: true },
   updateManifestStatus: { kind: 'write', run: R('updateManifestStatus_'), manifest: true },
   deleteOrderManifest: { kind: 'write', run: R('deleteOrderManifest_'), manifest: true },
+  reconcileManifestVideos: { kind: 'write', run: R('reconcileManifestVideos_'), manifest: true },
   logPackVerification: { kind: 'write', run: R('logPackVerification_') },
   downloadLog: { kind: 'write', run: R('downloadLog_') },
   saveGtinProduct: { kind: 'write', run: R('saveGtinProduct_') },

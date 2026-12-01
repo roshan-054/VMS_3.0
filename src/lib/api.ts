@@ -57,6 +57,7 @@ const ACTION_TIMEOUT_MS: Record<string, number> = {
   saveGtinCatalogBatch: 120000,
   getOrderManifests: 60000,
   saveOrderManifestsBatch: 60000,
+  reconcileManifestVideos: 60000,
   uploadBrandingImage: 120000,
   cleanupStuckUploads: 90000,
   scanOlderVideos: 120000,

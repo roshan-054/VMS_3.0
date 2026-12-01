@@ -739,8 +739,11 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
     }
 
     const assignedUser = registeredUsers.find((u) => u.email === editingManifest.assignedPackerEmail);
+    const before = manifests.find((x) => x.id === editingManifest.id || x.orderId === editingManifest.orderId);
     const updated: OrderManifest = {
       ...editingManifest,
+      // Lets the server turn a Packed order back to Pending only when the status was changed here.
+      statusChanged: !!before && (before.status || 'Pending') !== (editingManifest.status || 'Pending'),
       orderId: trimmedOrderId,
       assignedPackerName: assignedUser ? assignedUser.name : editingManifest.assignedPackerName || 'Packer',
       assignedPackerEmail: editingManifest.assignedPackerEmail,
@@ -835,6 +838,26 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
       onShowToast(`Order ${targetId} removed from active manifest queue.`, 'info');
     }
   };
+
+  // Opening Order Processing (admin) quietly marks Packed every pending order whose packing video
+  // is already uploaded, at most once every 10 minutes per computer. The button does it on demand.
+  useEffect(() => {
+    if (!isUserAdmin) return;
+    const KEY = 'vms_auto_reconcile_at';
+    let last = 0;
+    try { last = Number(localStorage.getItem(KEY) || 0); } catch (_) {}
+    if (Date.now() - last < 10 * 60 * 1000) return;
+    try { localStorage.setItem(KEY, String(Date.now())); } catch (_) {}
+    let alive = true;
+    requestApi<any>('reconcileManifestVideos', {})
+      .then(async (res: any) => {
+        if (!res || !res.success || !(Number(res.reconciledCount) > 0)) return;
+        await syncManifestsWithCloud().catch(() => undefined);
+        if (alive) setManifests(getStoredManifests());
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [isUserAdmin]);
 
   const handleAutoReconcileAllPending = async () => {
     setIsReconcilingAll(true);
@@ -1000,7 +1023,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const dateStr = fmtDate(new Date());
     link.setAttribute('download', `VMS_Manifest_Report_${statusFilter}_${dateFilterPreset}_${dateStr}.csv`);
     document.body.appendChild(link);
     link.click();
@@ -1093,7 +1116,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
       XLSX.utils.book_append_sheet(wb, wsOrders, 'Manifest Orders');
       XLSX.utils.book_append_sheet(wb, wsItems, 'Items Breakdown');
 
-      const dateStr = new Date().toISOString().slice(0, 10);
+      const dateStr = fmtDate(new Date());
       XLSX.writeFile(wb, `VMS_Manifest_Report_${statusFilter}_${dateFilterPreset}_${dateStr}.xlsx`);
       onShowToast(`Exported ${filteredManifests.length} manifest orders to Excel (.xlsx) successfully`, 'success');
     } catch (err: any) {
@@ -1276,7 +1299,10 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
     const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
 
     return userScopedManifests.filter((m) => {
-      const dateStr = m.processedAt || m.packedAt;
+      // A packed order counts on the day it was packed (its video), so "Today" shows every order
+      // packed today, also ones assigned on an earlier day. A pending order counts on its assigned day.
+      const isPackedOrder = m.status === 'Packed' || (m.status as string) === 'Completed';
+      const dateStr = isPackedOrder ? m.packedAt || m.processedAt : m.processedAt || m.packedAt;
       if (!dateStr) return true;
       const mDate = new Date(dateStr);
       if (isNaN(mDate.getTime())) return true;
@@ -2342,28 +2368,6 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                 </select>
               </div>
 
-              {/* Download Report in CSV and Excel */}
-              <div className="flex items-center gap-1 bg-slate-100/90 p-0.5 rounded-xl border border-slate-200">
-                <button
-                  type="button"
-                  onClick={handleDownloadManifestCsv}
-                  className="px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-bold border border-slate-200 shadow-2xs transition flex items-center gap-1 cursor-pointer"
-                  title="Download Manifest Report as CSV"
-                >
-                  <Download className="w-3.5 h-3.5 text-slate-500" />
-                  <span>CSV</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadManifestExcel}
-                  className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold shadow-2xs transition flex items-center gap-1 cursor-pointer"
-                  title="Download Manifest Report as Excel (.xlsx)"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-white" />
-                  <span>Excel (.xlsx)</span>
-                </button>
-              </div>
-
               {(statusFilter !== 'ALL' || (isUserAdmin && packerFilter !== 'ALL') || platformFilter !== 'ALL' || searchQuery || manifestSortBy !== 'newest') && (
                 <button
                   type="button"
@@ -2555,16 +2559,6 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                                 <UserCheck className="w-3.5 h-3.5 text-indigo-500" />
                                 <span>Assigned to <strong className="font-bold text-slate-800">{m.assignedPackerName || 'Packer'}</strong></span>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenResolveModal(m)}
-                                className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs rounded-xl border border-amber-300/80 transition flex items-center gap-1.5 cursor-pointer shadow-2xs hover:shadow-xs"
-                                title="Already packed & video uploaded? Click to link video and mark as Packed & Resolved"
-                              >
-                                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                                <span className="hidden sm:inline">Resolve / Link Video</span>
-                                <span className="sm:hidden">Resolve</span>
-                              </button>
                             </>
                           ) : (
                             <>
@@ -2576,16 +2570,6 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                               >
                                 <Boxes className="w-3.5 h-3.5" />
                                 <span>Start Packing</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenResolveModal(m)}
-                                className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs rounded-xl border border-amber-300/80 transition flex items-center gap-1.5 cursor-pointer shadow-2xs hover:shadow-xs"
-                                title="Already packed & video uploaded? Click to link video and mark as Packed & Resolved"
-                              >
-                                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                                <span className="hidden sm:inline">Resolve / Link Video</span>
-                                <span className="sm:hidden">Resolve</span>
                               </button>
                             </>
                           )}

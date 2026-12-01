@@ -164,6 +164,8 @@ export interface OrderManifest {
   packedByName?: string;
   packedByEmail?: string;
   videoDriveUrl?: string;
+  /** Only sent with a save from Edit when the status was changed there (never stored). */
+  statusChanged?: boolean;
 }
 
 export interface GtinCatalogProduct {
