@@ -1,5 +1,5 @@
-// E2E (Deepak, 01-Dec-26): orders whose packing video was uploaded today count as "Packed & Verified"
-// today, even when they were assigned on an earlier day; the queue has one export set and no
+// E2E (Deepak, 01-Dec-26): orders whose packing video is uploaded are marked Packed, and Order
+// Processing counts every order on the day it was ASSIGNED (packed or not); the queue has one export set and no
 // per-order "Resolve / Link Video"; Live Team's pending-orders list can be downloaded.
 import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
@@ -19,14 +19,14 @@ const items = JSON.stringify([{ id: 'i1', productName: 'Ghee Wicks', shortName: 
 const now = Date.now();
 const ago = (m) => new Date(now - m * 60000);
 const add = (at, id, status = 'Pending') => sh.appendRow([at.toISOString(), id, 'D2C', 'Vineet', 'vineet@test.local', 'Test Admin', 'admin@test.local', 1, items, status, '', '', '', '']);
-// Assigned today, still waiting.
-add(ago(20), '#OD-10614'); add(ago(30), '#OD-10613');
+// Assigned today: two still waiting, one whose video was uploaded today.
+add(ago(20), '#OD-10614'); add(ago(30), '#OD-10613'); add(ago(50), '#OD-10600');
 // Assigned two days ago; their videos were uploaded today (the browser never marked them Packed).
 const twoDays = 2 * 24 * 60;
 for (const id of ['#OD-10364', '#OD-10190', '#OD-10199', '#OD-9494']) add(ago(twoDays), id);
 add(ago(twoDays), '#OD-10062'); // no video yet: stays pending
 const OL = rt.sheets.get('OrderLog');
-[['#OD-10364', 10], ['OD-10190', 25], ['#OD-10199', 35], ['#OD-9494', 40]].forEach(([id, m], i) =>
+[['#OD-10364', 10], ['OD-10190', 25], ['#OD-10199', 35], ['#OD-9494', 40], ['#OD-10600', 45]].forEach(([id, m], i) =>
   OL.appendRow([ago(m), id, 'D2C', 'vineet@test.local', 'FILE_' + i + '_abcdefgh', '', '20 MB', 'Completed', 'Forward', 'job' + i, 'video/mp4', 'READY']));
 
 const browser = await chromium.launch();
@@ -41,11 +41,11 @@ const check = (name, ok, detail = '') => results.push({ check: name, pass: !!ok,
 
 await page.getByRole('button', { name: /Order Processing/ }).first().click();
 const main = page.locator('main');
-await page.waitForFunction(() => /PACKED & VERIFIED\s*4\b/i.test(document.querySelector('main')?.innerText || ''), null, { timeout: 20000 }).catch(() => {});
+await page.waitForFunction(() => /PACKED & VERIFIED\s*1\b/i.test(document.querySelector('main')?.innerText || ''), null, { timeout: 20000 }).catch(() => {});
 let t = await main.innerText();
-check('opening Order Processing reconciles: Packed & Verified today = 4', /PACKED & VERIFIED\s*4\b/i.test(t), t.match(/PACKED & VERIFIED\s*\d+/i)?.[0]);
+check('Today counts by assigned date: Packed & Verified = 1', /PACKED & VERIFIED\s*1\b/i.test(t), t.match(/PACKED & VERIFIED\s*\d+/i)?.[0]);
 check('Pending Packing today = 2 (assigned today, no video)', /PENDING PACKING\s*2\b/i.test(t), t.match(/PENDING PACKING\s*\d+/i)?.[0]);
-check('Total today = 6', /TOTAL MANIFEST ORDERS\s*6\b/i.test(t), t.match(/TOTAL MANIFEST ORDERS\s*\d+/i)?.[0]);
+check('Total today = 3 (orders assigned earlier not counted)', /TOTAL MANIFEST ORDERS\s*3\b/i.test(t), t.match(/TOTAL MANIFEST ORDERS\s*\d+/i)?.[0]);
 const row = (id) => sh.rows.find((r) => r[1] === id);
 check('Sheet: #OD-10199 is Packed with its video link', row('#OD-10199')[9] === 'Packed' && /FILE_2_/.test(row('#OD-10199')[13]), row('#OD-10199').slice(9).join(' | '));
 check('Sheet: #OD-10062 (no video) still Pending', row('#OD-10062')[9] === 'Pending');
@@ -63,10 +63,13 @@ const csv = fs.readFileSync(await dl.path(), 'utf8');
 check('Export CSV has the queue rows', /OD-10614/.test(csv), dl.suggestedFilename());
 if (SHOT) await page.screenshot({ path: `${SHOT}-queue.png` });
 
-await page.getByRole('button', { name: 'Packed & Verified' }).first().click().catch(() => {});
+check('Today queue leaves out an order assigned earlier', !/OD-10199/.test(t));
+await page.getByRole('button', { name: 'All Time', exact: true }).click();
 await page.waitForTimeout(400);
 t = await main.innerText();
-check('Packed filter lists an order assigned earlier but packed today', /OD-10199/.test(t));
+check('All Time: Packed & Verified = 5', /PACKED & VERIFIED\s*5\b/i.test(t), t.match(/PACKED & VERIFIED\s*\d+/i)?.[0]);
+await page.getByRole('button', { name: 'Today', exact: true }).click();
+await page.waitForTimeout(300);
 
 // Live Team: Vineet's pending orders list can be downloaded.
 await page.locator('#nav-item-team').click();
