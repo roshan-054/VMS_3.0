@@ -35,13 +35,18 @@ function reportCellText(h: string, v: unknown): string {
   return String(v);
 }
 
+// Calendar day in the browser's own time zone (toISOString would give the UTC day,
+// which is yesterday in India before 05:30).
+const localDay = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 interface ReportsProps {
   onShowToast: (msg: string, type: 'info' | 'success' | 'error') => void;
 }
 
 export const Reports: React.FC<ReportsProps> = ({ onShowToast }) => {
-  const today = new Date().toISOString().slice(0, 10);
-  const lastWeek = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const today = localDay(new Date());
+  const lastWeek = localDay(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000));
 
   const [datePreset, setDatePreset] = useState<'today' | 'yesterday' | '7days' | '14days' | '30days' | 'thisMonth' | 'lastMonth' | 'custom'>('today');
   const [fromDate, setFromDate] = useState(today);
@@ -87,35 +92,35 @@ export const Reports: React.FC<ReportsProps> = ({ onShowToast }) => {
   const handleDatePresetChange = (preset: typeof datePreset) => {
     setDatePreset(preset);
     const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
+    const todayStr = localDay(now);
 
     if (preset === 'today') {
       setFromDate(todayStr);
       setToDate(todayStr);
     } else if (preset === 'yesterday') {
       const y = new Date(Date.now() - 86400000);
-      const yStr = y.toISOString().slice(0, 10);
+      const yStr = localDay(y);
       setFromDate(yStr);
       setToDate(yStr);
     } else if (preset === '7days') {
       const d = new Date(Date.now() - 7 * 86400000);
-      setFromDate(d.toISOString().slice(0, 10));
+      setFromDate(localDay(d));
       setToDate(todayStr);
     } else if (preset === '14days') {
       const d = new Date(Date.now() - 14 * 86400000);
-      setFromDate(d.toISOString().slice(0, 10));
+      setFromDate(localDay(d));
       setToDate(todayStr);
     } else if (preset === '30days') {
       const d = new Date(Date.now() - 30 * 86400000);
-      setFromDate(d.toISOString().slice(0, 10));
+      setFromDate(localDay(d));
       setToDate(todayStr);
     } else if (preset === 'thisMonth') {
-      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+      const firstDay = localDay(new Date(now.getFullYear(), now.getMonth(), 1));
       setFromDate(firstDay);
       setToDate(todayStr);
     } else if (preset === 'lastMonth') {
-      const firstDayLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString().slice(0, 10);
-      const lastDayLastMonth = new Date(now.getFullYear(), now.getMonth(), 0).toISOString().slice(0, 10);
+      const firstDayLastMonth = localDay(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+      const lastDayLastMonth = localDay(new Date(now.getFullYear(), now.getMonth(), 0));
       setFromDate(firstDayLastMonth);
       setToDate(lastDayLastMonth);
     }

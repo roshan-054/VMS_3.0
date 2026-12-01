@@ -19,7 +19,8 @@ log.appendRow([new Date(), 'ORD-VINEET-2', 'D2C', 'vineet@vms.com', 'FILE_V2', '
 log.appendRow([new Date(), 'ORD-PAT-1', 'Amazon', 'pat@test.local', 'FILE_P1', '', '1 MB', 'Completed', 'Forward', 'j3', 'video/mp4', 'READY']);
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: SHOT ? 2 : 1 });
+// India time: "This Month" must start on the 1st, not the last day of the previous month (UTC).
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: SHOT ? 2 : 1, timezoneId: 'Asia/Kolkata' });
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 await attach(page, backend);
@@ -40,6 +41,10 @@ check('pending users not listed', !opts.some((o) => o.includes('pending@test.loc
 check('admins in their own group', (await sel.locator('optgroup[label="Admins"] option').allTextContents()).some((o) => o.includes('admin@test.local')));
 check('All Packers selected by default', (await sel.inputValue()) === '');
 
+await page.getByRole('button', { name: 'This Month', exact: true }).click();
+const fromVal = await page.locator('input[type="date"]').first().inputValue();
+check('This Month starts on the 1st (India time)', /-01$/.test(fromVal), fromVal);
+await page.getByRole('button', { name: 'Today', exact: true }).click();
 await page.locator('#preview-report-btn').click();
 await page.waitForTimeout(1200);
 let t = await page.locator('main').innerText();
