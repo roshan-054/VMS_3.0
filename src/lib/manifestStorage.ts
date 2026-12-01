@@ -252,7 +252,8 @@ export function getManifestByOrderId(orderId: string): OrderManifest | null {
   return c.byId.get(clean) || null;
 }
 
-export async function saveOrderManifest(manifest: OrderManifest): Promise<void> {
+export async function saveOrderManifest(input: OrderManifest): Promise<void> {
+  const { statusChanged, ...manifest } = input;
   const list = getStoredManifests();
   const cleanId = formatOrderId(manifest.orderId, manifest.platform);
   const key = mKey(cleanId);
@@ -282,7 +283,7 @@ export async function saveOrderManifest(manifest: OrderManifest): Promise<void> 
 
   // Sync to remote Apps Script backend
   try {
-    requestApi('saveOrderManifest', { manifest: { ...manifest, orderId: cleanId } }).then(() => {
+    requestApi('saveOrderManifest', { manifest: { ...manifest, orderId: cleanId, ...(statusChanged ? { statusChanged: true } : {}) } }).then(() => {
       // Trigger background sync to propagate to all workstations
       syncManifestsWithCloud().catch(() => {});
     }).catch((err) => {
@@ -499,6 +500,22 @@ export async function reconcilePendingManifests(): Promise<{
   checkedCount: number;
   reconciledOrders: Array<{ orderId: string; videoDriveUrl: string }>;
 }> {
+  // One pass on the server over every uploaded video (fast, and covers every station's orders).
+  try {
+    const res: any = await requestApi('reconcileManifestVideos', {});
+    if (res && res.success) {
+      await syncManifestsWithCloud().catch(() => undefined);
+      return {
+        reconciledCount: Number(res.reconciledCount) || 0,
+        checkedCount: Number(res.checkedCount) || 0,
+        reconciledOrders: Array.isArray(res.reconciledOrders) ? res.reconciledOrders : [],
+      };
+    }
+  } catch (e: any) {
+    // An older backend without this action: check order by order below.
+    if (!/unknown action/i.test(String(e?.message || ''))) console.warn('Server reconcile note:', e);
+  }
+
   const manifests = getStoredManifests();
   const pending = manifests.filter((m) => m.status !== 'Packed' && !m.packedAt);
   const reconciledOrders: Array<{ orderId: string; videoDriveUrl: string }> = [];

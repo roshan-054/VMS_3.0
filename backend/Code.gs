@@ -190,6 +190,7 @@ function doPost(e) {
       case 'getOrderManifests': return output_(getOrderManifests_(p));
       case 'updateManifestStatus': return output_(manifestWrite_(updateManifestStatus_(p)));
       case 'deleteOrderManifest': return output_(manifestWrite_(deleteOrderManifest_(p)));
+      case 'reconcileManifestVideos': return output_(manifestWrite_(reconcileManifestVideos_(p)));
       case 'logPackVerification': return output_(logPackVerification_(p));
       case 'getPackVerificationLogs': return output_(getPackVerificationLogs_(p));
       case 'getGtinCatalog': return output_(getGtinCatalog_(p));
@@ -3053,6 +3054,19 @@ function finalizeCompletedUpload_(s, uploadId, fid, user) {
     // A second video of an order that is already in Drive: keep the first, move the new file to
     // Drive's trash (restorable for 30 days) and answer with the kept file.
     const keptFid = keptRow ? String(keptRow[4] || '').trim() : '';
+    // The order's packing video is in Drive: mark its manifest order Packed here, on the server.
+    // (Before, only the packer's browser did this, and only when that browser had the order in
+    // its own copy of the list, so many uploaded orders stayed Pending.)
+    if (targetType !== 'return' && targetType !== 'inbound') {
+      try {
+        const linkFid = keptFid || fid;
+        markManifestPackedFromVideo_(s.order, {
+          at: s.createdAt ? new Date(s.createdAt) : new Date(),
+          packerEmail: s.packerEmail || (user ? user.email : ''),
+          videoUrl: linkFid ? 'https://drive.google.com/file/d/' + linkFid + '/preview' : ''
+        });
+      } catch (mErr) { console.warn('markManifestPackedFromVideo_ note:', mErr); }
+    }
     if (keptFid && keptFid !== fid) {
       if (duplicateOrder || (s.queueJobId && String(keptRow[9] || '').trim() === s.queueJobId)) {
         try { DriveApp.getFileById(fid).setTrashed(true); } catch (_) {}
@@ -5027,6 +5041,17 @@ function saveOrderManifest_(p) {
   ];
 
   if (targetRow > 0) {
+    // A station with an older copy of the list (or a re-assign) must not turn a Packed order back
+    // to Pending. Only an explicit status change from Edit (statusChanged) may do that.
+    var cur = data[targetRow - 1];
+    var curStatus = String(cur[9] || '').trim();
+    var newStatus = String(rowValues[9] || '').trim();
+    if (curStatus === 'Packed' && newStatus !== 'Packed' && newStatus !== 'Cancelled' && !manifest.statusChanged) {
+      rowValues[9] = 'Packed';
+      rowValues[11] = rowValues[11] || cur[11] || '';
+      rowValues[12] = rowValues[12] || cur[12] || '';
+      rowValues[13] = rowValues[13] || cur[13] || '';
+    }
     sh.getRange(targetRow, 1, 1, rowValues.length).setValues([rowValues]);
     formatDateRows_(sh, targetRow, 1);
     if (Array.isArray(manifest.items) && manifest.items.length) clearRepeatManifestItems_(sh, data, orderKey, targetRow);
@@ -5312,12 +5337,118 @@ function updateManifestStatus_(p) {
       if (pdName && !isUploadSourceLabel_(pdName)) sh.getRange(targetRow, 13).setValue(pdName);
       if (isEmailLike_(pdEmail)) sh.getRange(targetRow, 5).setValue(pdEmail);
       if (p.packerDetails.videoDriveUrl) sh.getRange(targetRow, 14).setValue(p.packerDetails.videoDriveUrl);
-      if (p.status === 'Packed') sh.getRange(targetRow, 12).setValue(formatDateDDMMMYYYY_(new Date()));
+      if (p.status === 'Packed') {
+        // Keep the time too (the date filter in Order Processing counts packed orders by it).
+        var pAt = p.packerDetails.packedAt ? new Date(p.packerDetails.packedAt) : new Date();
+        if (isNaN(pAt.getTime())) pAt = new Date();
+        var curAt = String(data[targetRow - 1][11] || '').trim();
+        if (!curAt || String(data[targetRow - 1][9] || '') !== 'Packed') sh.getRange(targetRow, 12).setValue(formatDateTimeDDMMMYYYY_(pAt));
+      }
     }
     return { success: true, orderId: orderId };
   }
 
   return { success: false, error: 'Order ID not found in manifest' };
+}
+
+/** Name of each user by email (Users sheet), for "Packed By". */
+function userNamesByEmail_() {
+  var out = {};
+  try {
+    var v = sheet_(CONFIG.USERS_SHEET).getDataRange().getValues();
+    for (var i = 1; i < v.length; i++) {
+      var e = normalize_(v[i][2]);
+      if (e) out[e] = String(v[i][1] || '').trim();
+    }
+  } catch (_) {}
+  return out;
+}
+
+/**
+ * Marks one manifest order Packed because its Forward packing video is in Drive.
+ * Pending / In Progress rows become Packed with the video's time, packer and link. A Packed row
+ * only gets a missing video link. Cancelled rows are left alone.
+ */
+function markManifestPackedFromVideo_(orderId, info, names, sh, data) {
+  var key = normalizeOrderId_(orderId);
+  if (!key) return false;
+  sh = sh || getManifestSheet_();
+  data = data || sh.getDataRange().getValues();
+  var changed = false;
+  for (var i = 1; i < data.length; i++) {
+    if (normalizeOrderId_(data[i][1]) !== key) continue;
+    var st = String(data[i][9] || '').trim();
+    if (/^cancel/i.test(st)) continue;
+    var row = i + 1;
+    if (st !== 'Packed') {
+      names = names || userNamesByEmail_();
+      var email = normalize_(info.packerEmail);
+      var who = String(data[i][12] || '').trim();
+      if (!who || isUploadSourceLabel_(who)) who = names[email] || String(data[i][3] || '').trim() || email;
+      var at = info.at instanceof Date && !isNaN(info.at.getTime()) ? info.at : new Date();
+      var vals = ['Packed', data[i][10], formatDateTimeDDMMMYYYY_(at), who, String(data[i][13] || '').trim() || info.videoUrl || ''];
+      sh.getRange(row, 10, 1, 5).setValues([vals]);
+      data[i][9] = 'Packed'; data[i][11] = vals[2]; data[i][12] = who; data[i][13] = vals[4];
+      changed = true;
+    } else if (!String(data[i][13] || '').trim() && info.videoUrl) {
+      sh.getRange(row, 14).setValue(info.videoUrl);
+      data[i][13] = info.videoUrl;
+      changed = true;
+    } else {
+      continue;
+    }
+    sbTouch_(sh, row);
+  }
+  if (changed) bumpManifestVersion_();
+  return changed;
+}
+
+/**
+ * Auto-Reconcile Videos: one pass over OrderLog. Every manifest order still Pending that already
+ * has its Forward packing video becomes Packed (with the video's time, packer and link).
+ */
+function reconcileManifestVideos_(p) {
+  var videos = {};
+  var ol = sheet_(CONFIG.ORDER_LOG_SHEET).getDataRange().getValues();
+  for (var i = 1; i < ol.length; i++) {
+    var r = ol[i];
+    var key = normalizeOrderId_(r[1]);
+    var fid = String(r[4] || '').trim();
+    if (!key || !fid) continue;
+    var type = normalize_(r[8] || 'Forward');
+    if (type === 'return' || type === 'inbound') continue;
+    if (String(r[7] || '').trim() && !/^completed$/i.test(String(r[7]).trim())) continue;
+    var at = rowDate_(r[0]);
+    var prev = videos[key];
+    // The first (earliest) video of the order is when it was packed.
+    if (prev && prev.at && at && !isNaN(at.getTime()) && prev.at.getTime() <= at.getTime()) continue;
+    videos[key] = {
+      at: at && !isNaN(at.getTime()) ? at : null,
+      packerEmail: String(r[3] || ''),
+      videoUrl: String(r[5] || '').trim() || ('https://drive.google.com/file/d/' + fid + '/preview')
+    };
+  }
+  var sh = getManifestSheet_();
+  var data = sh.getDataRange().getValues();
+  var names = null;
+  var checked = 0;
+  var done = [];
+  var seen = {};
+  for (var m = 1; m < data.length; m++) {
+    var mk = normalizeOrderId_(data[m][1]);
+    if (!mk || seen[mk]) continue;
+    var st = String(data[m][9] || '').trim();
+    if (st === 'Packed' || /^cancel/i.test(st)) continue;
+    checked++;
+    var v = videos[mk];
+    if (!v) continue;
+    seen[mk] = true;
+    names = names || userNamesByEmail_();
+    if (markManifestPackedFromVideo_(data[m][1], { at: v.at || new Date(), packerEmail: v.packerEmail, videoUrl: v.videoUrl }, names, sh, data)) {
+      done.push({ orderId: String(data[m][1]), videoDriveUrl: v.videoUrl });
+    }
+  }
+  return { success: true, reconciledCount: done.length, checkedCount: checked, reconciledOrders: done.slice(0, 200) };
 }
 
 function deleteOrderManifest_(p) {
