@@ -1299,10 +1299,9 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
     const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
 
     return userScopedManifests.filter((m) => {
-      // A packed order counts on the day it was packed (its video), so "Today" shows every order
-      // packed today, also ones assigned on an earlier day. A pending order counts on its assigned day.
-      const isPackedOrder = m.status === 'Packed' || (m.status as string) === 'Completed';
-      const dateStr = isPackedOrder ? m.packedAt || m.processedAt : m.processedAt || m.packedAt;
+      // Every order counts on the day it was assigned (Deepak, 01-Dec-26), packed or not. Upload
+      // Logs is where videos are counted by upload date.
+      const dateStr = m.processedAt || m.packedAt;
       if (!dateStr) return true;
       const mDate = new Date(dateStr);
       if (isNaN(mDate.getTime())) return true;
