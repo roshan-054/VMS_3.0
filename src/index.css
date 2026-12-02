@@ -70,6 +70,10 @@
   --ui-focus: #005bd3;
 
   --ui-card-shadow: 0 1px 0 0 rgb(26 26 26 / 0.07);
+  /* Detail tiles inside a white card or modal (info boxes, product rows). */
+  --ui-tile-bg: #f2f2f2;
+  --ui-tile-border: #c4c4c4;
+  --ui-tile-shadow: 0 1px 2px 0 rgb(26 26 26 / 0.06);
   color-scheme: light;
 }
 
@@ -99,6 +103,9 @@ html.dark {
   --ui-focus: #5a95ee;
 
   --ui-card-shadow: 0 0 0 1px rgb(255 255 255 / 0.02), 0 1px 0 0 rgb(0 0 0 / 0.5);
+  --ui-tile-bg: #2a2a2a;
+  --ui-tile-border: #4d4d4d;
+  --ui-tile-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.35);
   color-scheme: dark;
 }
 
@@ -134,6 +141,14 @@ html.dark [class*="text-black"] {
   .bg-white[class*="rounded-xl"][class*="border"] {
     border-color: var(--ui-border);
     box-shadow: var(--ui-card-shadow);
+  }
+
+  /* ---------- Detail tiles ----------
+     A box sitting on a white card or modal: clear border, slightly darker fill. */
+  .ui-tile {
+    background-color: var(--ui-tile-bg);
+    border: 1px solid var(--ui-tile-border);
+    box-shadow: var(--ui-tile-shadow);
   }
 }
 
