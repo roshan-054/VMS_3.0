@@ -2341,22 +2341,22 @@ export const UploadLogs: React.FC<UploadLogsProps> = ({ onShowToast, onNavigateT
 
             <div className="p-5 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
               <div className="grid grid-cols-2 gap-3">
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                <div className="p-3 ui-tile rounded-xl">
                   <div className="text-[10px] uppercase font-bold text-slate-400">Order ID</div>
                   <div className="font-mono font-bold text-sm text-slate-900 mt-0.5">{selectedLog.orderId}</div>
                 </div>
 
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                <div className="p-3 ui-tile rounded-xl">
                   <div className="text-[10px] uppercase font-bold text-slate-400">Status</div>
                   <div className="mt-1">{getStatusBadge(selectedLog.status, selectedLog.progress)}</div>
                 </div>
 
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                <div className="p-3 ui-tile rounded-xl">
                   <div className="text-[10px] uppercase font-bold text-slate-400">Platform</div>
                   <div className="mt-1">{getPlatformBadge(selectedLog.platform)}</div>
                 </div>
 
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                <div className="p-3 ui-tile rounded-xl">
                   <div className="text-[10px] uppercase font-bold text-slate-400">Recording Type</div>
                   <div className="mt-1">{getTypeBadge(selectedLog.recordingType)}</div>
                 </div>
@@ -2475,7 +2475,7 @@ export const UploadLogs: React.FC<UploadLogsProps> = ({ onShowToast, onNavigateT
                       {selectedLogManifest.items.map((it, idx) => (
                         <div
                           key={it.id || it.sku || idx}
-                          className="bg-slate-50 p-2 rounded-xl border border-slate-200/80 flex items-center justify-between gap-2.5"
+                          className="ui-tile p-2 rounded-xl flex items-center justify-between gap-2.5"
                         >
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 shrink-0 flex items-center justify-center overflow-hidden">
@@ -2511,7 +2511,7 @@ export const UploadLogs: React.FC<UploadLogsProps> = ({ onShowToast, onNavigateT
                       ))}
                     </div>
                   ) : (
-                    <div className="p-3 text-center text-xs text-slate-400 font-medium bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                    <div className="p-3 text-center text-xs text-slate-400 font-medium bg-slate-50 rounded-xl border border-dashed border-slate-300">
                       No pre-entered product manifest recorded for Order {orderLabel(selectedLog.orderId)}.
                     </div>
                   )}

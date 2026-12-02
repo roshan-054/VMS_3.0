@@ -1423,7 +1423,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onShowToast, currentUser
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
+                  <div className="flex items-center justify-between p-3 ui-tile rounded-xl">
                     <div>
                       <span className="text-xs font-semibold text-slate-800 block">
                         Fix Non-Clickable Playback URLs (Column F)
@@ -1443,7 +1443,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onShowToast, currentUser
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
+                  <div className="flex items-center justify-between p-3 ui-tile rounded-xl">
                     <div>
                       <span className="text-xs font-semibold text-slate-800 block">
                         Run Sheet Setup & Sync All Tabs (Branding, ReturnLog, OrderLog)
