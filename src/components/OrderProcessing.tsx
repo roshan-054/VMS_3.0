@@ -1555,6 +1555,8 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
         const tiles = [
           {
             key: 'all',
+            Icon: Boxes,
+            chip: 'bg-slate-100 text-slate-600',
             label: 'Total Manifest Orders',
             value: stats.total,
             dot: '',
@@ -1565,6 +1567,8 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
           },
           {
             key: 'pending',
+            Icon: Clock,
+            chip: 'bg-amber-50 text-amber-600',
             label: 'Pending Packing',
             value: stats.pending,
             dot: 'bg-amber-500',
@@ -1575,6 +1579,8 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
           },
           {
             key: 'packed',
+            Icon: CheckCircle2,
+            chip: 'bg-emerald-50 text-emerald-600',
             label: 'Packed & Verified',
             value: stats.packed,
             dot: 'bg-emerald-500',
@@ -1586,6 +1592,8 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
           ...(isUserAdmin
             ? [{
                 key: 'gtin',
+                Icon: Barcode,
+                chip: 'bg-blue-50 text-blue-600',
                 label: 'GTIN Catalog Size',
                 value: `${gtinCatalog.length} Items`,
                 dot: '',
@@ -1597,23 +1605,26 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
             : []),
         ];
         return (
-          <div className={`bg-white border border-slate-200 rounded-xl grid grid-cols-2 ${isUserAdmin ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} overflow-hidden`}>
-            {tiles.map((t, i) => (
+          <div className={`grid grid-cols-2 ${isUserAdmin ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-3`}>
+            {tiles.map((t) => (
               <button
                 key={t.key}
                 type="button"
                 onClick={t.onClick}
                 title={t.title}
                 data-testid={`summary-${t.key}`}
-                className={`text-left px-4 py-3 transition cursor-pointer hover:bg-slate-50 ${
-                  i > 0 ? 'border-l border-slate-200' : ''
-                } ${i >= 2 ? 'max-sm:border-t' : ''} ${i === 2 ? 'max-sm:border-l-0' : ''} ${t.active ? 'bg-slate-50' : ''}`}
+                aria-pressed={t.active}
+                className={`group bg-white border rounded-xl text-left p-4 flex items-center gap-3 transition cursor-pointer hover:shadow-md hover:-translate-y-px ${
+                  t.active ? 'border-blue-500 ring-1 ring-blue-500' : 'border-slate-200 hover:border-slate-300'
+                }`}
               >
-                <div className="text-xs text-slate-500 flex items-center gap-1.5">
-                  {t.dot && <span className={`w-1.5 h-1.5 rounded-full ${t.dot}`} />}
-                  <span>{t.label}</span>
-                </div>
-                <div className={`mt-1 text-2xl font-semibold tabular-nums ${t.tone}`}>{t.value}</div>
+                <span className={`w-10 h-10 rounded-lg hidden sm:flex items-center justify-center shrink-0 ${t.chip}`}>
+                  <t.Icon className="w-5 h-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-medium text-slate-500 sm:truncate">{t.label}</span>
+                  <span className={`block text-2xl font-semibold tabular-nums leading-tight ${t.tone}`}>{t.value}</span>
+                </span>
               </button>
             ))}
           </div>
@@ -1623,27 +1634,30 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
       {/* Sub-Tab Navigation Bar */}
       {(() => {
         const tabCls = (active: boolean) =>
-          `-mb-px py-2.5 text-sm font-medium transition flex items-center gap-2 cursor-pointer shrink-0 border-b-2 ${
+          `-mb-px px-1 py-3 text-sm font-semibold transition flex items-center gap-2 cursor-pointer shrink-0 border-b-2 ${
             active
-              ? 'border-blue-600 text-slate-900'
-              : 'border-transparent text-slate-500 hover:text-slate-900'
+              ? 'border-blue-600 text-blue-700'
+              : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
           }`;
-        const count = 'text-xs font-normal text-slate-400 tabular-nums';
+        const count = 'text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 tabular-nums';
         return (
-          <div className="flex items-center gap-6 border-b border-slate-200 overflow-x-auto select-none">
+          <div className="flex items-center gap-6 border-b border-slate-200 overflow-x-auto select-none px-1">
             {isUserAdmin && (
               <button type="button" onClick={() => setActiveSubTab('entry')} className={tabCls(activeSubTab === 'entry')}>
+                <PackagePlus className="w-4 h-4" />
                 <span>New Order Entry &amp; Assign</span>
               </button>
             )}
 
             <button type="button" onClick={() => setActiveSubTab('manifest')} className={tabCls(activeSubTab === 'manifest')}>
+              <Boxes className="w-4 h-4" />
               <span>{isUserAdmin ? 'Manifest Orders' : 'My Assigned Orders'}</span>
               <span className={count}>{stats.total} total · {stats.pending} pending</span>
             </button>
 
             {isUserAdmin && (
               <button type="button" onClick={() => setActiveSubTab('gtin')} className={tabCls(activeSubTab === 'gtin')}>
+                <Barcode className="w-4 h-4" />
                 <span>GTIN Barcode Catalog</span>
                 <span className={count}>{gtinCatalog.length}</span>
               </button>
@@ -1651,6 +1665,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
 
             {isUserAdmin && (
               <button type="button" onClick={() => setActiveSubTab('audit')} className={tabCls(activeSubTab === 'audit')}>
+                <ShieldCheck className="w-4 h-4" />
                 <span>Pack Verification Audit Logs</span>
                 <span className={count}>{verificationLogs.length}</span>
               </button>
@@ -2112,7 +2127,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
         <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-base font-semibold text-slate-900 flex items-baseline gap-2">
+              <h2 className="text-lg font-semibold text-slate-900 flex items-baseline gap-2">
                 <span>Manifest Order Queue</span>
                 <span className="text-xs font-normal text-slate-500 tabular-nums">
                   {filteredManifests.length} of {manifests.length} Orders
@@ -2131,7 +2146,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadManifestCsv}
-                className="px-2.5 py-1.5 bg-white border rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-50 transition flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1.5 bg-white border rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 transition flex items-center gap-1.5 cursor-pointer"
                 title="Download filtered manifest report in CSV format"
               >
                 <Download className="w-3.5 h-3.5 text-slate-500" />
@@ -2140,20 +2155,20 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadManifestExcel}
-                className="px-2.5 py-1.5 bg-white border rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-50 transition flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1.5 bg-white border rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 transition flex items-center gap-1.5 cursor-pointer"
                 title="Download complete manifest report in Excel (.xlsx) format"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-slate-500" />
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
                 <span>Export Excel</span>
               </button>
               <button
                 type="button"
                 disabled={isReconcilingAll}
                 onClick={handleAutoReconcileAllPending}
-                className="px-2.5 py-1.5 bg-white border rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-50 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-3 py-1.5 bg-blue-50 border border-blue-200 rounded-lg text-xs font-semibold text-blue-700 hover:bg-blue-100 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 title="Scan & automatically reconcile pending manifest orders that already have uploaded videos in the system"
               >
-                <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${isReconcilingAll ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-3.5 h-3.5 ${isReconcilingAll ? 'animate-spin' : ''}`} />
                 <span>{isReconcilingAll ? 'Checking Videos...' : 'Auto-Reconcile Videos'}</span>
               </button>
 
@@ -2182,8 +2197,8 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
           </div>
 
           {/* Quick Status Filter + Dropdown Filters */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <div className="inline-flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-lg flex-wrap">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 bg-slate-50 border border-slate-200 rounded-xl p-2">
+            <div className="inline-flex items-center gap-0.5 bg-white border border-slate-200 p-0.5 rounded-lg flex-wrap">
               {(
                 [
                   { key: 'ALL', label: 'All Orders', n: stats.total, dot: '' },
@@ -2199,13 +2214,13 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                     type="button"
                     onClick={() => setStatusFilter(f.key as any)}
                     aria-pressed={isActive}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition flex items-center gap-1.5 cursor-pointer ${
-                      isActive ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+                      isActive ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                     }`}
                   >
                     {f.dot && <span className={`w-1.5 h-1.5 rounded-full ${f.dot}`} />}
                     <span>{f.label}</span>
-                    <span className="text-slate-400 tabular-nums">{f.n}</span>
+                    <span className={`px-1.5 rounded-full text-[11px] tabular-nums ${isActive ? 'bg-white/20' : 'bg-slate-100 text-slate-600'}`}>{f.n}</span>
                   </button>
                 );
               })}
@@ -2216,11 +2231,11 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
               {/* Packer Filter (Admin Only) */}
               {isUserAdmin && (
                 <label className="flex items-center gap-1.5">
-                  <span className="text-slate-500">Packer:</span>
+                  <span className="text-slate-600 font-medium inline-flex items-center gap-1"><UserCheck className="w-3.5 h-3.5 text-slate-400" />Packer:</span>
                   <select
                     value={packerFilter}
                     onChange={(e) => setPackerFilter(e.target.value)}
-                    className="px-2 py-1 border rounded-md text-xs text-slate-800 cursor-pointer focus:outline-none max-w-[12rem]"
+                    className="px-2 py-1.5 bg-white border rounded-md text-xs font-medium text-slate-800 cursor-pointer focus:outline-none max-w-[12rem]"
                   >
                     <option value="ALL">All Packers</option>
                     {availablePackers.map((u) => (
@@ -2234,11 +2249,11 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
 
               {/* Sort By Dropdown */}
               <label className="flex items-center gap-1.5">
-                <span className="text-slate-500">Sort:</span>
+                <span className="text-slate-600 font-medium inline-flex items-center gap-1"><Sliders className="w-3.5 h-3.5 text-slate-400" />Sort:</span>
                 <select
                   value={manifestSortBy}
                   onChange={(e) => setManifestSortBy(e.target.value as any)}
-                  className="px-2 py-1 border rounded-md text-xs text-slate-800 cursor-pointer focus:outline-none"
+                  className="px-2 py-1.5 bg-white border rounded-md text-xs font-medium text-slate-800 cursor-pointer focus:outline-none"
                 >
                   <option value="newest">Recent Added First</option>
                   <option value="oldest">Oldest First</option>
@@ -2249,11 +2264,11 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
 
               {/* Platform Filter */}
               <label className="flex items-center gap-1.5">
-                <span className="text-slate-500">Platform:</span>
+                <span className="text-slate-600 font-medium inline-flex items-center gap-1"><ShoppingBag className="w-3.5 h-3.5 text-slate-400" />Platform:</span>
                 <select
                   value={platformFilter}
                   onChange={(e) => setPlatformFilter(e.target.value)}
-                  className="px-2 py-1 border rounded-md text-xs text-slate-800 cursor-pointer focus:outline-none"
+                  className="px-2 py-1.5 bg-white border rounded-md text-xs font-medium text-slate-800 cursor-pointer focus:outline-none"
                 >
                   <option value="ALL">All Platforms</option>
                   <option value="Amazon">Amazon</option>
@@ -2265,14 +2280,14 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
 
               {/* Page Format / Entries Per Page Dropdown */}
               <label className="flex items-center gap-1.5">
-                <span className="text-slate-500">Show:</span>
+                <span className="text-slate-600 font-medium inline-flex items-center gap-1"><List className="w-3.5 h-3.5 text-slate-400" />Show:</span>
                 <select
                   value={String(itemsPerPage)}
                   onChange={(e) => {
                     const val = e.target.value;
                     setItemsPerPage(val === 'ALL' ? 'ALL' : Number(val));
                   }}
-                  className="px-2 py-1 border rounded-md text-xs text-slate-800 cursor-pointer focus:outline-none"
+                  className="px-2 py-1.5 bg-white border rounded-md text-xs font-medium text-slate-800 cursor-pointer focus:outline-none"
                 >
                   <option value="10">10 per page</option>
                   <option value="25">25 per page</option>
@@ -2293,8 +2308,9 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                     setSearchQuery('');
                     setManifestSortBy('newest');
                   }}
-                  className="text-xs text-slate-500 hover:text-slate-900 font-medium cursor-pointer"
+                  className="text-xs text-rose-600 hover:text-rose-700 font-semibold cursor-pointer inline-flex items-center gap-1"
                 >
+                  <X className="w-3.5 h-3.5" />
                   Reset Filters
                 </button>
               )}
@@ -2325,7 +2341,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
             </div>
           ) : (
             <>
-              <div className="border border-slate-200 rounded-lg overflow-hidden">
+              <div className="space-y-3">
               {paginatedManifests.map((m) => {
                 const totalItemsCount = m.items.reduce((s, it) => s + it.quantity, 0);
                 const isPacked = m.status === 'Packed' || Boolean(m.packedAt);
@@ -2342,21 +2358,21 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                 const isUnassigned = !assignedEmail && (!assignedName || assignedName === 'unassigned');
                 const isAssignedToOtherUser = !isUnassigned && !isAssignedToMe;
 
-                const ghostBtn = 'px-2 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition inline-flex items-center gap-1.5 cursor-pointer';
-                const iconBtn = 'p-1.5 rounded-md text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer';
+                const ghostBtn = 'px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap';
+                const iconBtn = 'w-8 h-8 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-blue-700 hover:border-blue-300 hover:bg-blue-50 transition cursor-pointer';
                 const metaLabel = 'text-[11px] text-slate-400';
 
                 return (
                   <div
                     key={m.id || m.orderId}
                     data-testid="manifest-order-row"
-                    className={`px-4 py-3.5 hover:bg-slate-50/60 transition-colors border-b border-slate-200 last:border-b-0 border-l-2 ${isPacked ? 'border-l-emerald-500' : 'border-l-amber-500'} grid gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,1fr)_auto] items-start`}
+                    className={`bg-white border border-slate-200 rounded-xl p-4 shadow-2xs hover:shadow-md transition-shadow border-l-4 ${isPacked ? 'border-l-emerald-500' : 'border-l-amber-500'} grid gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,1fr)_auto] items-start`}
                   >
                     {/* Left: order, people & dates, items, note */}
                     <div className="min-w-0 space-y-2.5">
                       {/* Order ID, platform, status */}
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <span className="text-sm font-mono font-semibold text-slate-900 inline-flex items-center gap-1">
+                        <span className="text-base font-mono font-bold text-slate-900 inline-flex items-center gap-1">
                           <span>{m.orderId}</span>
                           <button
                             type="button"
@@ -2367,7 +2383,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                             <Copy className="w-3 h-3" />
                           </button>
                         </span>
-                        <span className="text-xs text-slate-500">{m.platform}</span>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[11px] font-semibold text-slate-600">{m.platform}</span>
                         <span
                           className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium ${
                             isPacked ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
@@ -2382,14 +2398,14 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                       {/* Assigned to / Processed by / Packed: three aligned columns */}
                       <div className="grid grid-cols-1 sm:grid-cols-[8rem_14rem_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-xs">
                         <div title="Assigned Packer responsible for packing this order">
-                          <div className={metaLabel}>Assigned to:</div>
+                          <div className={`${metaLabel} inline-flex items-center gap-1`}><UserCheck className="w-3 h-3" />Assigned to:</div>
                           <div className="font-medium text-slate-800 truncate">{m.assignedPackerName || 'Unassigned'}</div>
                         </div>
 
                         <div
                           title={`Created & Processed${m.processedByName ? ` by ${m.processedByName}` : ''}${m.processedAt ? ` on ${fmtDate(m.processedAt)} at ${fmtTime(m.processedAt)}` : ''}`}
                         >
-                          <div className={metaLabel}>Processed by:</div>
+                          <div className={`${metaLabel} inline-flex items-center gap-1`}><Shield className="w-3 h-3" />Processed by:</div>
                           <div className="truncate">
                             <span className="font-medium text-slate-800">{m.processedByName || 'Operator'}</span>
                             {m.processedAt && (
@@ -2410,19 +2426,19 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                             </div>
                             <div>
                               <span className="font-semibold text-emerald-700">{m.packedAt ? `${fmtDate(m.packedAt)}, ${fmtTime(m.packedAt)}` : '—'}</span>
-                              {m.packedByName && <span className="text-slate-500"> · {m.packedByName}</span>}
+                              {m.packedByName && <span className="block text-[11px] text-slate-500 truncate">by {m.packedByName}</span>}
                             </div>
                           </div>
                         ) : (
                           <div data-testid="packed-at-pending">
-                            <div className={metaLabel}>Packed:</div>
-                            <div className="text-slate-400">Not yet</div>
+                            <div className={`${metaLabel} inline-flex items-center gap-1`}><Clock className="w-3 h-3" />Packed:</div>
+                            <div className="text-amber-700 font-medium">Not yet</div>
                           </div>
                         )}
                       </div>
 
                       {/* Product items: equal-width cells, qty always in the same spot */}
-                      <div className="flex flex-wrap gap-x-10 gap-y-2">
+                      <div className="flex flex-wrap gap-x-10 gap-y-2 bg-slate-50 rounded-lg px-3 py-2.5">
                         {m.items.map((it) => (
                           <div
                             key={it.id || it.sku}
@@ -2431,7 +2447,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                           >
                             <div
                               onClick={() => it.imageUrl && setSelectedPreviewImage(it.imageUrl)}
-                              className={`w-8 h-8 rounded-md border border-slate-200 flex items-center justify-center overflow-hidden ${
+                              className={`w-8 h-8 rounded-md border border-slate-200 bg-white flex items-center justify-center overflow-hidden ${
                                 it.imageUrl ? 'cursor-pointer hover:opacity-80 transition' : ''
                               }`}
                               title={it.imageUrl ? 'Click to view full image' : ''}
@@ -2480,7 +2496,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                                   Qty {it.quantity}
                                 </span>
                               ) : (
-                                <div className="flex items-center border border-slate-200 rounded-md">
+                                <div className="flex items-center border border-slate-300 bg-white rounded-md">
                                   <button
                                     type="button"
                                     onClick={() => handleQuickUpdateItemQty(m, it.sku || it.id, -1)}
@@ -2521,19 +2537,19 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                     </div>
 
                     {/* Right: item count & actions in fixed slots so they line up row to row */}
-                    <div className="flex flex-wrap items-center gap-1 lg:flex-nowrap lg:justify-end">
+                    <div className="flex flex-wrap items-center gap-1.5 lg:flex-nowrap lg:justify-end">
                       <span className="lg:w-24 lg:text-right text-xs text-slate-500 tabular-nums mr-2 whitespace-nowrap">
                         {totalItemsCount} {totalItemsCount === 1 ? 'Item' : 'Items'} · {m.items.length} {m.items.length === 1 ? 'SKU' : 'SKUs'}
                       </span>
 
-                      <div className="lg:w-32 flex lg:justify-end">
+                      <div className="lg:w-36 flex lg:justify-end">
                         {isPacked ? (
                           m.videoDriveUrl ? (
                             <a
                               href={m.videoDriveUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="px-2 py-1 rounded-md text-xs font-medium text-blue-600 hover:bg-blue-50 transition inline-flex items-center gap-1.5 cursor-pointer"
+                              className="px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                               title="Open recorded packing video in Google Drive"
                             >
                               <Video className="w-3.5 h-3.5" />
@@ -2562,16 +2578,17 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                           <button
                             type="button"
                             onClick={() => onStartPackingOrder && onStartPackingOrder(m.orderId, m)}
-                            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs rounded-md transition inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs rounded-lg transition inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                             title="Start packing this order & verify barcodes via live camera"
                           >
+                            <Boxes className="w-3.5 h-3.5" />
                             <span>Start Packing</span>
                           </button>
                         )}
                       </div>
 
                       {/* Wrench slot is kept on every row so the icons stay aligned */}
-                      <div className={`w-7 justify-center ${isPacked ? 'flex' : 'hidden lg:flex'}`}>
+                      <div className={`w-8 justify-center ${isPacked ? 'flex' : 'hidden lg:flex'}`}>
                         {isPacked && (
                           <button
                             type="button"
@@ -2597,7 +2614,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                           <button
                             type="button"
                             onClick={() => handleDeleteManifest(m.id, m.orderId)}
-                            className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                            className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-300 hover:bg-rose-50 transition cursor-pointer"
                             title="Delete from manifest"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
