@@ -48,6 +48,13 @@ for (const night of [false, true]) {
     'Pending Packing', 'Packed & Verified']) check(`${mode}: shows ${w}`, main.toLowerCase().includes(w.toLowerCase()), w);
   check(`${mode}: processed date DD-MMM-YY`, main.includes(dmy(new Date())), dmy(new Date()));
   check(`${mode}: packed badge`, (await page.locator('[data-testid="packed-at-badge"]').count()) === 1);
+  const pb = (await page.locator('[data-testid="packed-at-badge"]').first().innerText()).replace(/\s+/g, ' ');
+  check(`${mode}: packed badge shows DD-MMM-YY + time`, /Packed: \d{2}-[A-Z][a-z]{2}-\d{2}, \d{2}:\d{2}/.test(pb), pb);
+  check(`${mode}: pending rows say not packed yet`, (await page.locator('[data-testid="packed-at-pending"]').count()) === 2);
+  if (SHOTS) {
+    const row = page.locator('[data-testid="manifest-order-row"]').filter({ hasText: '#OD-10684' });
+    await row.screenshot({ path: `${SHOTS}/${mode}-packed-row.png` });
+  }
   check(`${mode}: drive video link`, (await page.locator('a[href*="drive.google.com/file/d/abc"]').count()) === 1);
   check(`${mode}: edit + delete per order`, (await page.getByTitle('Edit manifest order').count()) === 3 && (await page.getByTitle('Delete from manifest').count()) === 3);
   check(`${mode}: qty +/- on pending items`, (await page.getByTitle('Increase Quantity').count()) === 3 && (await page.getByTitle('Decrease Quantity').count()) === 3);
