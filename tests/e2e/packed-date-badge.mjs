@@ -38,7 +38,7 @@ const pd = new Date(packed);
 const want = `${String(pd.getDate()).padStart(2, '0')}-${mon[pd.getMonth()]}-${String(pd.getFullYear()).slice(2)}`;
 check('badge shows DD-MMM-YY packed date', /Packed:?/.test(txt) && txt.includes(want), txt);
 check('badge shows packed time HH:MM', txt.includes(`${String(pd.getHours()).padStart(2, '0')}:${String(pd.getMinutes()).padStart(2, '0')}`), txt);
-const card = badges.first().locator('xpath=ancestor::div[contains(@class,"flex-wrap")][1]');
+const card = badges.first().locator('xpath=ancestor::*[@data-testid="manifest-order-row"][1]');
 check('badge sits beside Processed By', /Processed by:?/i.test(await card.innerText()), (await card.innerText()).replace(/\s+/g, ' '));
 check('processed date still shown', /Processed by/i.test(await page.locator('main').innerText()));
 if (SHOT) {

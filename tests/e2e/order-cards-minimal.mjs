@@ -22,7 +22,7 @@ function seed(backend) {
   const t = (m) => new Date(now - m * 60000).toISOString();
   sh.appendRow([t(200), '#OD-10680', 'D2C', 'Vineet', 'vineet@test.local', 'Shivansh', 'shivansh@test.local', 3, JSON.stringify([it('Kumkum Powder', 'UP-KUM-01', '8906191690025', 1), it('Itra (Sandalwood and Rose)', 'SA-IT-SARO-02', '8906191691527', 2)]), 'Pending', 'From Shopify', '', '', '']);
   sh.appendRow([t(150), '#OD-10681', 'D2C', 'Test Admin', 'admin@test.local', 'Shivansh', 'shivansh@test.local', 1, JSON.stringify([it('Ashtgandha Chandan Powder', 'UP-AST-CH-01', '8906191691602', 1)]), 'Pending', '', '', '', '']);
-  sh.appendRow([t(120), '#OD-10684', 'Amazon', 'Test Admin', 'admin@test.local', 'Shivansh', 'shivansh@test.local', 1, JSON.stringify([it('Kumkum Powder', 'UP-KUM-01', '8906191690025', 1)]), 'Packed', 'Fragile', t(30), 'Test Admin', 'https://drive.google.com/file/d/abc/view']);
+  sh.appendRow([t(120), '#OD-10684', 'Amazon', 'Test Admin', 'admin@test.local', 'Shivansh', 'shivansh@test.local', 3, JSON.stringify([it('Kumkum Powder', 'UP-KUM-01', '8906191690025', 1), it('Bhimseni Karpoor', 'TA-BHK-01', '8906191691633', 2)]), 'Packed', 'Fragile', t(30), 'Test Admin', 'https://drive.google.com/file/d/abc/view']);
 }
 
 const browser = await chromium.launch();
