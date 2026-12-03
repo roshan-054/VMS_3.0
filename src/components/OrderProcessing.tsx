@@ -2342,257 +2342,269 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                 const isUnassigned = !assignedEmail && (!assignedName || assignedName === 'unassigned');
                 const isAssignedToOtherUser = !isUnassigned && !isAssignedToMe;
 
-                const ghostBtn = 'px-2 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5 cursor-pointer';
+                const ghostBtn = 'px-2 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition inline-flex items-center gap-1.5 cursor-pointer';
                 const iconBtn = 'p-1.5 rounded-md text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer';
-                const sep = <span className="text-slate-300" aria-hidden="true">·</span>;
+                const metaLabel = 'text-[11px] text-slate-400';
 
                 return (
                   <div
                     key={m.id || m.orderId}
                     data-testid="manifest-order-row"
-                    className={`px-4 py-3.5 hover:bg-slate-50/60 transition-colors border-b border-slate-200 last:border-b-0 border-l-2 ${isPacked ? 'border-l-emerald-500' : 'border-l-amber-500'}`}
+                    className={`px-4 py-3.5 hover:bg-slate-50/60 transition-colors border-b border-slate-200 last:border-b-0 border-l-2 ${isPacked ? 'border-l-emerald-500' : 'border-l-amber-500'} grid gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,1fr)_auto] items-start`}
                   >
-                    {/* Header Row: Order ID, platform, status, people & dates, actions */}
-                    <div className="flex flex-col md:flex-row md:items-start justify-between gap-2">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                          <span className="text-sm font-mono font-semibold text-slate-900 inline-flex items-center gap-1">
-                            <span>{m.orderId}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleCopyText(m.orderId, 'Order ID')}
-                              className="p-0.5 text-slate-300 hover:text-slate-700 rounded transition cursor-pointer"
-                              title="Copy Order ID"
-                            >
-                              <Copy className="w-3 h-3" />
-                            </button>
-                          </span>
-                          <span className="text-xs text-slate-500">{m.platform}</span>
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                              isPacked ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
-                            }`}
-                            data-testid="order-status"
+                    {/* Left: order, people & dates, items, note */}
+                    <div className="min-w-0 space-y-2.5">
+                      {/* Order ID, platform, status */}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span className="text-sm font-mono font-semibold text-slate-900 inline-flex items-center gap-1">
+                          <span>{m.orderId}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText(m.orderId, 'Order ID')}
+                            className="p-0.5 text-slate-300 hover:text-slate-700 rounded transition cursor-pointer"
+                            title="Copy Order ID"
                           >
-                            <span className={`w-1.5 h-1.5 rounded-full ${isPacked ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                            <span>{m.status}</span>
-                          </span>
-                        </div>
-
-                        {/* Assigned packer, processed by + date, packed date */}
-                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
-                          <span title="Assigned Packer responsible for packing this order">
-                            Assigned to: <span className="font-medium text-slate-800">{m.assignedPackerName || 'Unassigned'}</span>
-                          </span>
-
-                          {(m.processedByName || m.processedAt) && (
-                            <>
-                              {sep}
-                              <span
-                                title={`Created & Processed${m.processedByName ? ` by ${m.processedByName}` : ''}${m.processedAt ? ` on ${fmtDate(m.processedAt)} at ${fmtTime(m.processedAt)}` : ''}`}
-                              >
-                                Processed by: <span className="font-medium text-slate-800">{m.processedByName || 'Operator'}</span>
-                                {m.processedAt && (
-                                  <span> on {fmtDate(m.processedAt)}, {fmtTime(m.processedAt)}</span>
-                                )}
-                              </span>
-                            </>
-                          )}
-
-                          {/* Packed Date & Time: green once packed, "Not packed yet" before */}
-                          {sep}
-                          {isPacked ? (
-                            <span
-                              className="inline-flex items-center gap-1 text-emerald-700"
-                              title={m.packedAt ? `Packed${m.packedByName ? ` by ${m.packedByName}` : ''} on ${fmtDate(m.packedAt)} at ${fmtTime(m.packedAt)}` : 'Packed (time not recorded)'}
-                              data-testid="packed-at-badge"
-                            >
-                              <PackageCheck className="w-3.5 h-3.5 shrink-0" />
-                              Packed:{' '}
-                              <span className="font-semibold">{m.packedAt ? `${fmtDate(m.packedAt)}, ${fmtTime(m.packedAt)}` : '—'}</span>
-                              {m.packedByName && <span className="text-slate-500"> by {m.packedByName}</span>}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400" data-testid="packed-at-pending">Packed: not yet</span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Right Side: Item count & actions */}
-                      <div className="flex items-center justify-between md:justify-end gap-1 shrink-0">
-                        <span className="text-xs text-slate-500 tabular-nums mr-2">
-                          {totalItemsCount} {totalItemsCount === 1 ? 'Item' : 'Items'} · {m.items.length} {m.items.length === 1 ? 'SKU' : 'SKUs'}
+                            <Copy className="w-3 h-3" />
+                          </button>
                         </span>
+                        <span className="text-xs text-slate-500">{m.platform}</span>
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                            isPacked ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+                          }`}
+                          data-testid="order-status"
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${isPacked ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                          <span>{m.status}</span>
+                        </span>
+                      </div>
 
-                        <div className="flex items-center gap-0.5">
-                          {isPacked ? (
-                            <>
-                              {m.videoDriveUrl ? (
-                                <a
-                                  href={m.videoDriveUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="px-2 py-1 rounded-md text-xs font-medium text-blue-600 hover:bg-blue-50 transition flex items-center gap-1.5 cursor-pointer"
-                                  title="Open recorded packing video in Google Drive"
-                                >
-                                  <Video className="w-3.5 h-3.5" />
-                                  <span className="hidden sm:inline">Drive Video</span>
-                                  <ExternalLink className="w-3 h-3 opacity-60" />
-                                </a>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenResolveModal(m)}
-                                  className={ghostBtn}
-                                  title="Check or link recorded video URL to this packed order"
-                                >
-                                  <Video className="w-3.5 h-3.5" />
-                                  <span className="hidden sm:inline">Link Video</span>
-                                </button>
-                              )}
+                      {/* Assigned to / Processed by / Packed: three aligned columns */}
+                      <div className="grid grid-cols-1 sm:grid-cols-[8rem_14rem_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-xs">
+                        <div title="Assigned Packer responsible for packing this order">
+                          <div className={metaLabel}>Assigned to:</div>
+                          <div className="font-medium text-slate-800 truncate">{m.assignedPackerName || 'Unassigned'}</div>
+                        </div>
 
-                              <button
-                                type="button"
-                                onClick={() => handleOpenResolveModal(m)}
-                                className={iconBtn}
-                                title="Check or update linked video URL"
-                              >
-                                <Wrench className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          ) : isAssignedToOtherUser ? (
-                            <span
-                              className="px-2 py-1 text-xs text-slate-400 select-none"
-                              title={`This order is assigned to ${m.assignedPackerName || 'another packer'}`}
+                        <div
+                          title={`Created & Processed${m.processedByName ? ` by ${m.processedByName}` : ''}${m.processedAt ? ` on ${fmtDate(m.processedAt)} at ${fmtTime(m.processedAt)}` : ''}`}
+                        >
+                          <div className={metaLabel}>Processed by:</div>
+                          <div className="truncate">
+                            <span className="font-medium text-slate-800">{m.processedByName || 'Operator'}</span>
+                            {m.processedAt && (
+                              <span className="text-slate-500"> · {fmtDate(m.processedAt)}, {fmtTime(m.processedAt)}</span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Packed Date & Time: green once packed, "Not packed yet" before */}
+                        {isPacked ? (
+                          <div
+                            title={m.packedAt ? `Packed${m.packedByName ? ` by ${m.packedByName}` : ''} on ${fmtDate(m.packedAt)} at ${fmtTime(m.packedAt)}` : 'Packed (time not recorded)'}
+                            data-testid="packed-at-badge"
+                          >
+                            <div className="text-[11px] text-emerald-600 inline-flex items-center gap-1">
+                              <PackageCheck className="w-3 h-3 shrink-0" />
+                              <span>Packed:</span>
+                            </div>
+                            <div>
+                              <span className="font-semibold text-emerald-700">{m.packedAt ? `${fmtDate(m.packedAt)}, ${fmtTime(m.packedAt)}` : '—'}</span>
+                              {m.packedByName && <span className="text-slate-500"> · {m.packedByName}</span>}
+                            </div>
+                          </div>
+                        ) : (
+                          <div data-testid="packed-at-pending">
+                            <div className={metaLabel}>Packed:</div>
+                            <div className="text-slate-400">Not yet</div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Product items: equal-width cells, qty always in the same spot */}
+                      <div className="flex flex-wrap gap-x-10 gap-y-2">
+                        {m.items.map((it) => (
+                          <div
+                            key={it.id || it.sku}
+                            className="w-full sm:w-[25rem] grid grid-cols-[2rem_minmax(0,1fr)_6rem] items-center gap-x-3"
+                            data-testid="manifest-item"
+                          >
+                            <div
+                              onClick={() => it.imageUrl && setSelectedPreviewImage(it.imageUrl)}
+                              className={`w-8 h-8 rounded-md border border-slate-200 flex items-center justify-center overflow-hidden ${
+                                it.imageUrl ? 'cursor-pointer hover:opacity-80 transition' : ''
+                              }`}
+                              title={it.imageUrl ? 'Click to view full image' : ''}
                             >
-                              Assigned to {m.assignedPackerName || 'Packer'}
-                            </span>
+                              <SmartProductImage
+                                src={it.imageUrl}
+                                alt={it.productName}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium text-slate-900 truncate" title={it.productName || it.shortName}>
+                                {it.productName || it.shortName}
+                              </div>
+                              <div className="flex items-center gap-x-2.5 text-[11px] text-slate-500 font-mono min-w-0">
+                                {it.gtin && (
+                                  <span
+                                    onClick={() => handleCopyText(it.gtin, 'GTIN Barcode')}
+                                    className="hover:text-slate-900 cursor-pointer transition truncate"
+                                    title="Click to copy GTIN Barcode"
+                                  >
+                                    GTIN {it.gtin}
+                                  </span>
+                                )}
+                                {it.sku && (
+                                  <span
+                                    onClick={() => handleCopyText(it.sku, 'SKU Code')}
+                                    className="hover:text-slate-900 cursor-pointer transition truncate"
+                                    title="Click to copy SKU"
+                                  >
+                                    SKU {it.sku}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Pack quantity (stepper for pending orders, admins only) */}
+                            <div className="flex justify-end">
+                              {isPacked || !isUserAdmin ? (
+                                <span
+                                  className={`text-xs tabular-nums ${it.quantity > 1 ? 'font-semibold text-amber-700' : 'text-slate-600'}`}
+                                  title={it.quantity > 1 ? 'Multi-unit item: Ensure multiple units are packed!' : 'Pack quantity'}
+                                  data-testid="item-qty"
+                                >
+                                  Qty {it.quantity}
+                                </span>
+                              ) : (
+                                <div className="flex items-center border border-slate-200 rounded-md">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickUpdateItemQty(m, it.sku || it.id, -1)}
+                                    disabled={it.quantity <= 1}
+                                    className="w-6 h-6 flex items-center justify-center text-slate-500 hover:text-slate-900 disabled:opacity-30 transition cursor-pointer text-xs"
+                                    title="Decrease Quantity"
+                                  >
+                                    −
+                                  </button>
+                                  <span
+                                    className={`w-10 text-center text-xs tabular-nums ${it.quantity > 1 ? 'font-semibold text-amber-700' : 'text-slate-700'}`}
+                                    title={it.quantity > 1 ? 'Multi-unit item: Ensure multiple units are picked!' : 'Pack quantity'}
+                                    data-testid="item-qty"
+                                  >
+                                    Qty {it.quantity}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickUpdateItemQty(m, it.sku || it.id, 1)}
+                                    className="w-6 h-6 flex items-center justify-center text-slate-500 hover:text-slate-900 transition cursor-pointer text-xs"
+                                    title="Increase Quantity"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {m.notes && (
+                        <div className="text-xs text-slate-500">
+                          <span className="font-medium text-slate-700">Note: </span>
+                          {m.notes}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right: item count & actions in fixed slots so they line up row to row */}
+                    <div className="flex flex-wrap items-center gap-1 lg:flex-nowrap lg:justify-end">
+                      <span className="lg:w-24 lg:text-right text-xs text-slate-500 tabular-nums mr-2 whitespace-nowrap">
+                        {totalItemsCount} {totalItemsCount === 1 ? 'Item' : 'Items'} · {m.items.length} {m.items.length === 1 ? 'SKU' : 'SKUs'}
+                      </span>
+
+                      <div className="lg:w-32 flex lg:justify-end">
+                        {isPacked ? (
+                          m.videoDriveUrl ? (
+                            <a
+                              href={m.videoDriveUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2 py-1 rounded-md text-xs font-medium text-blue-600 hover:bg-blue-50 transition inline-flex items-center gap-1.5 cursor-pointer"
+                              title="Open recorded packing video in Google Drive"
+                            >
+                              <Video className="w-3.5 h-3.5" />
+                              <span>Drive Video</span>
+                              <ExternalLink className="w-3 h-3 opacity-60" />
+                            </a>
                           ) : (
                             <button
                               type="button"
-                              onClick={() => onStartPackingOrder && onStartPackingOrder(m.orderId, m)}
-                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs rounded-md transition flex items-center gap-1.5 cursor-pointer mr-1"
-                              title="Start packing this order & verify barcodes via live camera"
+                              onClick={() => handleOpenResolveModal(m)}
+                              className={ghostBtn}
+                              title="Check or link recorded video URL to this packed order"
                             >
-                              <span>Start Packing</span>
+                              <Video className="w-3.5 h-3.5" />
+                              <span>Link Video</span>
                             </button>
-                          )}
-
-                          {isUserAdmin && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleStartEditManifest(m)}
-                                className={iconBtn}
-                                title="Edit manifest order"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteManifest(m.id, m.orderId)}
-                                className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                                title="Delete from manifest"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Product items: flat rows, several per line on wide screens */}
-                    <div className="mt-2.5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-2">
-                      {m.items.map((it) => (
-                        <div key={it.id || it.sku} className="flex items-center gap-2.5 min-w-0" data-testid="manifest-item">
-                          <div
-                            onClick={() => it.imageUrl && setSelectedPreviewImage(it.imageUrl)}
-                            className={`w-8 h-8 rounded-md border border-slate-200 shrink-0 flex items-center justify-center overflow-hidden ${
-                              it.imageUrl ? 'cursor-pointer hover:opacity-80 transition' : ''
-                            }`}
-                            title={it.imageUrl ? 'Click to view full image' : ''}
+                          )
+                        ) : isAssignedToOtherUser ? (
+                          <span
+                            className="px-2 py-1 text-xs text-slate-400 select-none truncate max-w-full"
+                            title={`This order is assigned to ${m.assignedPackerName || 'another packer'}`}
                           >
-                            <SmartProductImage
-                              src={it.imageUrl}
-                              alt={it.productName}
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-medium text-slate-900 line-clamp-2 leading-snug" title={it.productName || it.shortName}>
-                              {it.productName || it.shortName}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-x-2.5 text-[11px] text-slate-500 font-mono">
-                              {it.gtin && (
-                                <span
-                                  onClick={() => handleCopyText(it.gtin, 'GTIN Barcode')}
-                                  className="hover:text-slate-900 cursor-pointer transition truncate"
-                                  title="Click to copy GTIN Barcode"
-                                >
-                                  GTIN {it.gtin}
-                                </span>
-                              )}
-                              {it.sku && (
-                                <span
-                                  onClick={() => handleCopyText(it.sku, 'SKU Code')}
-                                  className="hover:text-slate-900 cursor-pointer transition truncate"
-                                  title="Click to copy SKU"
-                                >
-                                  SKU {it.sku}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Pack quantity (stepper for pending orders, admins only) */}
-                          {isPacked || !isUserAdmin ? (
-                            <span
-                              className={`text-xs tabular-nums shrink-0 ${it.quantity > 1 ? 'font-semibold text-amber-700' : 'text-slate-600'}`}
-                              title={it.quantity > 1 ? 'Multi-unit item: Ensure multiple units are packed!' : 'Pack quantity'}
-                              data-testid="item-qty"
-                            >
-                              Qty {it.quantity}
-                            </span>
-                          ) : (
-                            <div className="flex items-center shrink-0 border border-slate-200 rounded-md">
-                              <button
-                                type="button"
-                                onClick={() => handleQuickUpdateItemQty(m, it.sku || it.id, -1)}
-                                disabled={it.quantity <= 1}
-                                className="w-6 h-6 flex items-center justify-center text-slate-500 hover:text-slate-900 disabled:opacity-30 transition cursor-pointer text-xs"
-                                title="Decrease Quantity"
-                              >
-                                −
-                              </button>
-                              <span
-                                className={`min-w-[3.25rem] text-center text-xs tabular-nums ${it.quantity > 1 ? 'font-semibold text-amber-700' : 'text-slate-700'}`}
-                                title={it.quantity > 1 ? 'Multi-unit item: Ensure multiple units are picked!' : 'Pack quantity'}
-                                data-testid="item-qty"
-                              >
-                                Qty {it.quantity}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleQuickUpdateItemQty(m, it.sku || it.id, 1)}
-                                className="w-6 h-6 flex items-center justify-center text-slate-500 hover:text-slate-900 transition cursor-pointer text-xs"
-                                title="Increase Quantity"
-                              >
-                                +
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-
-                    {m.notes && (
-                      <div className="mt-2 text-xs text-slate-500">
-                        <span className="font-medium text-slate-700">Note: </span>
-                        {m.notes}
+                            Assigned to {m.assignedPackerName || 'Packer'}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onStartPackingOrder && onStartPackingOrder(m.orderId, m)}
+                            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs rounded-md transition inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                            title="Start packing this order & verify barcodes via live camera"
+                          >
+                            <span>Start Packing</span>
+                          </button>
+                        )}
                       </div>
-                    )}
+
+                      {/* Wrench slot is kept on every row so the icons stay aligned */}
+                      <div className={`w-7 justify-center ${isPacked ? 'flex' : 'hidden lg:flex'}`}>
+                        {isPacked && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenResolveModal(m)}
+                            className={iconBtn}
+                            title="Check or update linked video URL"
+                          >
+                            <Wrench className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      {isUserAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditManifest(m)}
+                            className={iconBtn}
+                            title="Edit manifest order"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteManifest(m.id, m.orderId)}
+                            className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                            title="Delete from manifest"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 );
               })}
