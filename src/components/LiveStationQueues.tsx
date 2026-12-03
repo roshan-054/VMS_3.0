@@ -24,6 +24,9 @@ const POLL_MS = 5000; // Apps Script
 const POLL_SUPABASE_MS = 1000; // Supabase: a check costs one tiny call when nothing changed
 const GAS_WITH_SUPABASE_MS = 15000; // still read Apps Script now and then for stations that fell back to it
 const LIVE_MS = 45000;
+/** Rows a station card shows before "Show N more", so every card stays short and lined up. */
+export const STATION_ROWS_SHOWN = 4;
+const STATUS_ORDER: Record<string, number> = { uploading: 0, failed: 1, paused: 1, pending: 2, completed: 3 };
 
 /** The station's own totals; older stations that do not send them are counted from their list. */
 export function stationCounts(st: StationReport): StationQueueCounts {
@@ -157,6 +160,14 @@ export function useStationReports(onStations?: (stations: StationReport[]) => vo
 export const LiveStationQueues: React.FC<{ onStations?: (stations: StationReport[]) => void }> = ({ onStations }) => {
   const { stations, error, viaSupabase } = useStationReports(onStations);
   const [showDone, setShowDone] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const toggleExpanded = (email: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(email)) next.delete(email);
+      else next.add(email);
+      return next;
+    });
 
 
   const totals = (stations || []).map(stationCounts).reduce(
@@ -197,7 +208,15 @@ export const LiveStationQueues: React.FC<{ onStations?: (stations: StationReport
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {(stations || []).map((st) => {
-          const items = st.items.filter((i) => showDone || i.status !== 'completed');
+          // Uploading first, then failed, then waiting, so the rows that need attention stay on top.
+          const items = st.items
+            .filter((i) => showDone || i.status !== 'completed')
+            .map((it, idx) => ({ it, idx }))
+            .sort((a, b) => (STATUS_ORDER[a.it.status] ?? 2) - (STATUS_ORDER[b.it.status] ?? 2) || a.idx - b.idx)
+            .map((x) => x.it);
+          const isOpen = expanded.has(st.email);
+          const shown = isOpen ? items : items.slice(0, STATION_ROWS_SHOWN);
+          const hidden = items.length - shown.length;
           const c = stationCounts(st);
           return (
             <div key={st.email} className="rounded-xl border border-slate-200 p-3 space-y-2 min-w-0" data-station={st.email}>
@@ -233,8 +252,9 @@ export const LiveStationQueues: React.FC<{ onStations?: (stations: StationReport
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /> Nothing waiting to upload
                 </div>
               ) : (
-                <ul className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                  {items.map((it) => (
+                <>
+                <ul className="space-y-1.5" data-station-list={st.email}>
+                  {shown.map((it) => (
                     <li key={it.id} className="text-[11px] space-y-0.5" data-order={it.orderId} data-status={it.status}>
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono font-semibold text-slate-800 truncate">
@@ -252,12 +272,23 @@ export const LiveStationQueues: React.FC<{ onStations?: (stations: StationReport
                         </div>
                       )}
                       {(it.status === 'failed' || it.status === 'paused') && it.error && (
-                        <div className="text-rose-600 break-words">{it.error}</div>
+                        <div className={`text-rose-600 break-words ${isOpen ? '' : 'line-clamp-2'}`} title={it.error}>{it.error}</div>
                       )}
                       {it.status === 'pending' && it.stage && <div className="text-slate-500 truncate">{it.stage}</div>}
                     </li>
                   ))}
                 </ul>
+                {(hidden > 0 || (isOpen && items.length > STATION_ROWS_SHOWN)) && (
+                  <button
+                    type="button"
+                    onClick={() => toggleExpanded(st.email)}
+                    className="text-[11px] font-semibold text-blue-700 hover:underline"
+                    data-station-toggle={st.email}
+                  >
+                    {isOpen ? 'Show less' : `Show ${hidden} more`}
+                  </button>
+                )}
+                </>
               )}
             </div>
           );

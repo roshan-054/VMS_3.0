@@ -307,7 +307,7 @@ export async function requestAppsScript<T = any>(
     // Upload logs local workstation fallback
     if (action === 'getUploadLogs') {
       const logs = await getLocalWorkstationLogs(payload);
-      return { success: true, logs } as any;
+      return { success: true, logs, isLocalFallback: true } as any;
     }
 
     // Advanced search local workstation fallback
@@ -515,15 +515,22 @@ export async function fetchUploadLogs(params: {
   isLocalFallback?: boolean;
 }> {
   try {
-    const res = await requestApi<{ logs: import('../types').UploadLogItem[]; stats?: any }>('getUploadLogs', params);
-    if (res && res.success && Array.isArray(res.logs) && res.logs.length > 0) {
-      try {
-        localStorage.setItem('vms_cached_cloud_logs', JSON.stringify(res.logs.slice(0, 500)));
-      } catch (_) {}
+    const res = await requestApi<{ logs: import('../types').UploadLogItem[]; stats?: any; isLocalFallback?: boolean }>('getUploadLogs', params);
+    if (res && res.success && Array.isArray(res.logs)) {
+      // The Google Sheet answered, so its answer is the truth, even when it is empty (a search for
+      // an order whose video is still on a packer's computer). Before, an empty answer fell through
+      // to the offline store below, which made up "Completed" rows from the order manifest and the
+      // pack-verification log: one order showed 2-3 fake rows that looked like duplicate uploads.
+      if (res.logs.length > 0 && !res.isLocalFallback) {
+        try {
+          localStorage.setItem('vms_cached_cloud_logs', JSON.stringify(res.logs.slice(0, 500)));
+        } catch (_) {}
+      }
       return {
         success: true,
         logs: res.logs,
         stats: res.stats,
+        ...(res.isLocalFallback ? { isLocalFallback: true } : {}),
       };
     }
   } catch (err: any) {

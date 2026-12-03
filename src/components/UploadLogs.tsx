@@ -877,7 +877,10 @@ export const UploadLogs: React.FC<UploadLogsProps> = ({ onShowToast, onNavigateT
         if (localMatch.fileName) matchedLocalKeys.add(norm(localMatch.fileName));
 
         const isLocalDone = (localMatch.status === 'Completed' && Boolean(localMatch.driveFileId)) || !!(localMatch.driveFileId && localMatch.driveFileId.length > 5);
-        const isCloudDone = cloudLog.status === 'Completed' || !!(cloudLog.driveFileId && cloudLog.driveFileId.length > 5);
+        // A row with no Drive file is only "done" if the station does not say the video is still
+        // waiting on it; otherwise a "Completed" row showed "Waiting on <packer>'s computer".
+        const localStillWaiting = ['Pending', 'Failed', 'Paused', 'In Progress'].includes(localMatch.status);
+        const isCloudDone = !!(cloudLog.driveFileId && cloudLog.driveFileId.length > 5) || (cloudLog.status === 'Completed' && !localStillWaiting);
 
         // If local is completed but cloud log still says 'Started' or 'In Progress', INSTANTLY upgrade cloud log to Completed!
         if (isLocalDone || isCloudDone) {
