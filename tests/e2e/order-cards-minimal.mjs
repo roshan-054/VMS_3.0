@@ -50,6 +50,7 @@ for (const night of [false, true]) {
   check(`${mode}: packed badge`, (await page.locator('[data-testid="packed-at-badge"]').count()) === 1);
   const pb = (await page.locator('[data-testid="packed-at-badge"]').first().innerText()).replace(/\s+/g, ' ');
   check(`${mode}: packed badge shows DD-MMM-YY + time`, /Packed: \d{2}-[A-Z][a-z]{2}-\d{2}, \d{2}:\d{2}/.test(pb), pb);
+  check(`${mode}: packed shows only date & time (no packer name)`, !/\bby\b/.test(pb), pb);
   check(`${mode}: pending rows say not packed yet`, (await page.locator('[data-testid="packed-at-pending"]').count()) === 2);
   if (SHOTS) {
     const row = page.locator('[data-testid="manifest-order-row"]').filter({ hasText: '#OD-10684' });
