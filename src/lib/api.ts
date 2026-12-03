@@ -113,6 +113,19 @@ export async function requestApi<T = any>(
   return requestAppsScript<T>(action, payload, customUrl);
 }
 
+export const BACKEND_UNREACHABLE_MESSAGE =
+  "Can't reach the Apps Script backend. If your internet works, Google's permission for the script has " +
+  'probably expired: open the VMS script at script.google.com, run authorizeBackendUpdater and click Allow.';
+
+/** Turns the browser's bare "Failed to fetch" into a message that says what to do. */
+export function backendUnreachableError(cause?: any): Error {
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const err: any = new Error(offline ? 'You are offline. Check the internet connection and try again.' : BACKEND_UNREACHABLE_MESSAGE);
+  err.unreachable = true;
+  if (cause) err.cause = cause;
+  return err;
+}
+
 /** The original path: one request to the Apps Script web app. */
 export async function requestAppsScript<T = any>(
   action: string,
@@ -162,7 +175,7 @@ export async function requestAppsScript<T = any>(
       if (lastFetchErr && lastFetchErr.name === 'AbortError') {
         throw new Error(`Request timed out (${Math.round(timeoutMs / 1000)}s limit). Google Apps Script may be waking up or slow.`);
       }
-      throw lastFetchErr || new Error('Network request failed. Please check your connection.');
+      throw backendUnreachableError(lastFetchErr);
     }
 
     let text: string;
@@ -255,6 +268,7 @@ export async function requestAppsScript<T = any>(
     // on this device (cached salted hash). There are no built-in accounts and no offline sign-up.
     const errStr = remoteError?.message || '';
     const isConnectionIssue =
+      remoteError?.unreachable === true ||
       errStr.includes('Failed to fetch') ||
       errStr.includes('NetworkError') ||
       errStr.includes('Load failed') ||
@@ -347,6 +361,7 @@ export async function checkBackendHealth(customUrl?: string): Promise<{
     }
     return { online: false, error: data.error || 'Unexpected response status' };
   } catch (err: any) {
+    if (err instanceof TypeError) return { online: false, error: backendUnreachableError(err).message };
     return { online: false, error: err.message || 'Connection failed. Please ensure Web App is deployed with "Anyone" access.' };
   }
 }
