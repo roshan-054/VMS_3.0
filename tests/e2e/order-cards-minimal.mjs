@@ -31,7 +31,7 @@ const check = (name, ok, detail = '') => results.push({ check: name, pass: !!ok,
 for (const night of [false, true]) {
   const backend = createMockBackend({ manifests: 0 });
   seed(backend);
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1500 }, deviceScaleFactor: SHOTS ? 2 : 1 });
+  const page = await browser.newPage({ viewport: { width: Number(process.env.VW || 1440), height: 1500 }, deviceScaleFactor: SHOTS ? 2 : 1 });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.addInitScript((n) => localStorage.setItem('vms_night_mode', n ? 'true' : 'false'), night);
@@ -71,7 +71,7 @@ for (const night of [false, true]) {
     const q = page.getByText('Manifest Order Queue').first();
     await q.scrollIntoViewIfNeeded();
     const b = await q.boundingBox();
-    await page.screenshot({ path: `${SHOTS}/${mode}-queue.png`, clip: { x: 0, y: Math.max(0, b.y - 40), width: 1440, height: 1150 } });
+    await page.screenshot({ path: `${SHOTS}/${mode}-queue.png`, clip: { x: 0, y: Math.max(0, b.y - 40), width: Number(process.env.VW || 1440), height: 1150 } });
   }
   check(`${mode}: no page errors`, errors.length === 0, errors.join(' | '));
   await page.close();
