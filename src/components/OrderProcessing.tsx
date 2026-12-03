@@ -1473,29 +1473,16 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
       </div>
 
       {/* Date Filter Bar for Summary Stats & Manifests */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
-            <Calendar className="w-4 h-4" />
-          </div>
-          <div>
-            <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-              <span>Date Range Filter</span>
-              {dateFilterPreset !== 'ALL' && (
-                <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 uppercase">
-                  {dateFilterPreset.replace(/_/g, ' ')}
-                </span>
-              )}
-            </div>
-            <div className="text-[11px] text-slate-500 font-medium">
-              Applies to the summary cards and the Manifest Order Queue
-            </div>
-          </div>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-sm text-slate-500">
+          <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
+          <span className="font-medium text-slate-700">Date range</span>
+          <span className="text-xs text-slate-400 hidden sm:inline">· applies to the summary and the Manifest Order Queue</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Preset Buttons */}
-          <div className="flex items-center gap-1 bg-slate-100/80 p-1 rounded-xl border border-slate-200/60 flex-wrap">
+          <div className="inline-flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-lg flex-wrap">
             {(
               [
                 { key: 'ALL', label: 'All Time' },
@@ -1512,10 +1499,11 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                   key={p.key}
                   type="button"
                   onClick={() => setDateFilterPreset(p.key)}
-                  className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
+                  aria-pressed={isActive}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition cursor-pointer ${
                     isActive
-                      ? 'bg-indigo-600 text-white shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-900'
                   }`}
                 >
                   {p.label}
@@ -1526,20 +1514,20 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
 
           {/* Custom Date Pickers */}
           {dateFilterPreset === 'CUSTOM' && (
-            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 p-1 rounded-xl">
+            <div className="flex items-center gap-1.5">
               <input
                 type="date"
                 value={customStartDate}
                 onChange={(e) => setCustomStartDate(e.target.value)}
-                className="px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:border-indigo-500 cursor-pointer"
+                className="px-2 py-1 border rounded-md text-xs text-slate-800 focus:outline-none cursor-pointer"
                 title="Start Date"
               />
-              <span className="text-xs text-slate-400 font-bold">to</span>
+              <span className="text-xs text-slate-400">to</span>
               <input
                 type="date"
                 value={customEndDate}
                 onChange={(e) => setCustomEndDate(e.target.value)}
-                className="px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:border-indigo-500 cursor-pointer"
+                className="px-2 py-1 border rounded-md text-xs text-slate-800 focus:outline-none cursor-pointer"
                 title="End Date"
               />
             </div>
@@ -1553,7 +1541,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                 setCustomStartDate('');
                 setCustomEndDate('');
               }}
-              className="px-2.5 py-1 text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg border border-rose-200/80 transition cursor-pointer"
+              className="px-1.5 py-1 text-xs font-medium text-slate-500 hover:text-slate-900 transition cursor-pointer"
               title="Back to Today"
             >
               Reset to Today
@@ -1562,150 +1550,110 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
         </div>
       </div>
 
-      {/* Stats Summary Cards (Interactive Filters) */}
-      <div className={`grid grid-cols-2 sm:grid-cols-${isUserAdmin ? '4' : '3'} gap-3 sm:gap-4`}>
-        <div
-          onClick={() => {
-            setActiveSubTab('manifest');
-            setStatusFilter('ALL');
-            setSearchQuery('');
-          }}
-          className="bg-white hover:bg-slate-50 border border-slate-200 hover:border-indigo-400 rounded-2xl p-4 shadow-2xs cursor-pointer transition transform hover:-translate-y-0.5"
-          title="Click to view all manifest orders"
-        >
-          <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400 font-bold mb-1 flex items-center justify-between">
-            <span>Total Manifest Orders</span>
-            <Boxes className="w-3.5 h-3.5 text-slate-400" />
+      {/* Stats Summary (Interactive Filters) */}
+      {(() => {
+        const tiles = [
+          {
+            key: 'all',
+            label: 'Total Manifest Orders',
+            value: stats.total,
+            dot: '',
+            title: 'Click to view all manifest orders',
+            active: activeSubTab === 'manifest' && statusFilter === 'ALL',
+            onClick: () => { setActiveSubTab('manifest'); setStatusFilter('ALL'); setSearchQuery(''); },
+          },
+          {
+            key: 'pending',
+            label: 'Pending Packing',
+            value: stats.pending,
+            dot: 'bg-amber-500',
+            title: 'Click to filter Pending packing orders',
+            active: activeSubTab === 'manifest' && statusFilter === 'Pending',
+            onClick: () => { setActiveSubTab('manifest'); setStatusFilter('Pending'); setSearchQuery(''); },
+          },
+          {
+            key: 'packed',
+            label: 'Packed & Verified',
+            value: stats.packed,
+            dot: 'bg-emerald-500',
+            title: 'Click to filter Packed orders',
+            active: activeSubTab === 'manifest' && statusFilter === 'Packed',
+            onClick: () => { setActiveSubTab('manifest'); setStatusFilter('Packed'); setSearchQuery(''); },
+          },
+          ...(isUserAdmin
+            ? [{
+                key: 'gtin',
+                label: 'GTIN Catalog Size',
+                value: `${gtinCatalog.length} Items`,
+                dot: '',
+                title: 'Click to view GTIN Barcode Catalog',
+                active: activeSubTab === 'gtin',
+                onClick: () => { setActiveSubTab('gtin'); setGtinSearchQuery(''); },
+              }]
+            : []),
+        ];
+        return (
+          <div className={`bg-white border border-slate-200 rounded-xl grid grid-cols-2 ${isUserAdmin ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} overflow-hidden`}>
+            {tiles.map((t, i) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={t.onClick}
+                title={t.title}
+                data-testid={`summary-${t.key}`}
+                className={`text-left px-4 py-3 transition cursor-pointer hover:bg-slate-50 ${
+                  i > 0 ? 'border-l border-slate-200' : ''
+                } ${i >= 2 ? 'max-sm:border-t' : ''} ${i === 2 ? 'max-sm:border-l-0' : ''} ${t.active ? 'bg-slate-50' : ''}`}
+              >
+                <div className="text-xs text-slate-500 flex items-center gap-1.5">
+                  {t.dot && <span className={`w-1.5 h-1.5 rounded-full ${t.dot}`} />}
+                  <span>{t.label}</span>
+                </div>
+                <div className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">{t.value}</div>
+              </button>
+            ))}
           </div>
-          <div className="text-2xl font-black text-slate-900">
-            {stats.total}
-          </div>
-          <span className="text-[10px] text-indigo-600 font-semibold">Click to view all →</span>
-        </div>
-
-        <div
-          onClick={() => {
-            setActiveSubTab('manifest');
-            setStatusFilter('Pending');
-            setSearchQuery('');
-          }}
-          className="bg-white hover:bg-amber-50/60 border border-amber-200 hover:border-amber-400 rounded-2xl p-4 shadow-2xs cursor-pointer transition transform hover:-translate-y-0.5 bg-gradient-to-br from-white to-amber-50/30"
-          title="Click to filter Pending packing orders"
-        >
-          <div className="text-[11px] font-mono uppercase tracking-wider text-amber-600 font-bold mb-1 flex items-center justify-between">
-            <span>Pending Packing</span>
-            <span className="w-2 h-2 rounded-full bg-amber-500" />
-          </div>
-          <div className="text-2xl font-black text-amber-600">
-            {stats.pending}
-          </div>
-          <span className="text-[10px] text-amber-700 font-semibold">Click to filter pending →</span>
-        </div>
-
-        <div
-          onClick={() => {
-            setActiveSubTab('manifest');
-            setStatusFilter('Packed');
-            setSearchQuery('');
-          }}
-          className="bg-white hover:bg-emerald-50/60 border border-emerald-200 hover:border-emerald-400 rounded-2xl p-4 shadow-2xs cursor-pointer transition transform hover:-translate-y-0.5 bg-gradient-to-br from-white to-emerald-50/30"
-          title="Click to filter Packed orders"
-        >
-          <div className="text-[11px] font-mono uppercase tracking-wider text-emerald-600 font-bold mb-1 flex items-center justify-between">
-            <span>Packed &amp; Verified</span>
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-          </div>
-          <div className="text-2xl font-black text-emerald-600">
-            {stats.packed}
-          </div>
-          <span className="text-[10px] text-emerald-700 font-semibold">Click to filter packed →</span>
-        </div>
-
-        {isUserAdmin && (
-          <div
-            onClick={() => {
-              setActiveSubTab('gtin');
-              setGtinSearchQuery('');
-            }}
-            className="bg-white hover:bg-indigo-50/60 border border-slate-200 hover:border-indigo-400 rounded-2xl p-4 shadow-2xs cursor-pointer transition transform hover:-translate-y-0.5"
-            title="Click to view GTIN Barcode Catalog"
-          >
-            <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400 font-bold mb-1 flex items-center justify-between">
-              <span>GTIN Catalog Size</span>
-              <Barcode className="w-3.5 h-3.5 text-indigo-500" />
-            </div>
-            <div className="text-2xl font-black text-indigo-600">
-              {gtinCatalog.length} Items
-            </div>
-            <span className="text-[10px] text-indigo-600 font-semibold">Click to open catalog →</span>
-          </div>
-        )}
-      </div>
+        );
+      })()}
 
       {/* Sub-Tab Navigation Bar */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto select-none">
-        {isUserAdmin && (
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('entry')}
-            className={`px-4 py-2.5 rounded-xl font-bold text-xs transition flex items-center gap-2 cursor-pointer shrink-0 ${
-              activeSubTab === 'entry'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
-            }`}
-          >
-            <PackagePlus className="w-4 h-4" />
-            <span>New Order Entry &amp; Assign</span>
-          </button>
-        )}
+      {(() => {
+        const tabCls = (active: boolean) =>
+          `-mb-px py-2.5 text-sm font-medium transition flex items-center gap-2 cursor-pointer shrink-0 border-b-2 ${
+            active
+              ? 'border-slate-900 text-slate-900'
+              : 'border-transparent text-slate-500 hover:text-slate-900'
+          }`;
+        const count = 'text-xs font-normal text-slate-400 tabular-nums';
+        return (
+          <div className="flex items-center gap-6 border-b border-slate-200 overflow-x-auto select-none">
+            {isUserAdmin && (
+              <button type="button" onClick={() => setActiveSubTab('entry')} className={tabCls(activeSubTab === 'entry')}>
+                <span>New Order Entry &amp; Assign</span>
+              </button>
+            )}
 
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('manifest')}
-          className={`px-4 py-2.5 rounded-xl font-bold text-xs transition flex items-center gap-2 cursor-pointer shrink-0 ${
-            activeSubTab === 'manifest'
-              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-              : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
-          }`}
-        >
-          <Boxes className="w-4 h-4" />
-          <span>
-            {isUserAdmin
-              ? `Manifest Orders (${stats.total} Total • ${stats.pending} Pending)`
-              : `My Assigned Orders (${stats.total} Total • ${stats.pending} Pending)`}
-          </span>
-        </button>
+            <button type="button" onClick={() => setActiveSubTab('manifest')} className={tabCls(activeSubTab === 'manifest')}>
+              <span>{isUserAdmin ? 'Manifest Orders' : 'My Assigned Orders'}</span>
+              <span className={count}>{stats.total} total · {stats.pending} pending</span>
+            </button>
 
-        {isUserAdmin && (
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('gtin')}
-            className={`px-4 py-2.5 rounded-xl font-bold text-xs transition flex items-center gap-2 cursor-pointer shrink-0 ${
-              activeSubTab === 'gtin'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
-            }`}
-          >
-            <Barcode className="w-4 h-4" />
-            <span>GTIN Barcode Catalog ({gtinCatalog.length})</span>
-          </button>
-        )}
+            {isUserAdmin && (
+              <button type="button" onClick={() => setActiveSubTab('gtin')} className={tabCls(activeSubTab === 'gtin')}>
+                <span>GTIN Barcode Catalog</span>
+                <span className={count}>{gtinCatalog.length}</span>
+              </button>
+            )}
 
-        {isUserAdmin && (
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('audit')}
-            className={`px-4 py-2.5 rounded-xl font-bold text-xs transition flex items-center gap-2 cursor-pointer shrink-0 ${
-              activeSubTab === 'audit'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>Pack Verification Audit Logs ({verificationLogs.length})</span>
-          </button>
-        )}
-      </div>
+            {isUserAdmin && (
+              <button type="button" onClick={() => setActiveSubTab('audit')} className={tabCls(activeSubTab === 'audit')}>
+                <span>Pack Verification Audit Logs</span>
+                <span className={count}>{verificationLogs.length}</span>
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Shopify orders waiting to be assigned (only when the Super Admin switched Shopify on) */}
       {isUserAdmin && activeSubTab === 'entry' && (
@@ -2157,16 +2105,16 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
 
       {/* SUB-TAB 2: MANIFEST QUEUE TABLE */}
       {activeSubTab === 'manifest' && (
-        <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base font-black text-slate-900 tracking-tight flex items-center gap-2">
+        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-slate-900 flex items-baseline gap-2">
                 <span>Manifest Order Queue</span>
-                <span className="text-xs font-mono bg-indigo-50 text-indigo-700 px-2.5 py-0.5 rounded-full font-bold border border-indigo-200">
+                <span className="text-xs font-normal text-slate-500 tabular-nums">
                   {filteredManifests.length} of {manifests.length} Orders
                 </span>
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-500 mt-0.5">
                 {isUserAdmin
                   ? 'All pre-entered orders across all operators waiting for physical GTIN scan and video packing.'
                   : 'Orders assigned to your workstation waiting for physical GTIN barcode scan and video packing.'}
@@ -2174,38 +2122,36 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
             </div>
 
             {/* Top Right: Export Report Buttons & Search Input */}
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
               {/* Download Report in CSV and Excel & Auto-Reconcile */}
-              <div className="inline-flex rounded-xl shadow-2xs border border-slate-200 overflow-hidden bg-white">
-                <button
-                  type="button"
-                  onClick={handleDownloadManifestCsv}
-                  className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition flex items-center gap-1.5 border-r border-slate-200 cursor-pointer"
-                  title="Download filtered manifest report in CSV format"
-                >
-                  <Download className="w-3.5 h-3.5 text-slate-600" />
-                  <span>Export CSV</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadManifestExcel}
-                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center gap-1.5 border-r border-emerald-700 cursor-pointer shadow-2xs"
-                  title="Download complete manifest report in Excel (.xlsx) format"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-white" />
-                  <span>Export Excel</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isReconcilingAll}
-                  onClick={handleAutoReconcileAllPending}
-                  className="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  title="Scan & automatically reconcile pending manifest orders that already have uploaded videos in the system"
-                >
-                  <Sparkles className={`w-3.5 h-3.5 text-indigo-600 ${isReconcilingAll ? 'animate-spin' : ''}`} />
-                  <span>{isReconcilingAll ? 'Checking Videos...' : 'Auto-Reconcile Videos'}</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleDownloadManifestCsv}
+                className="px-2.5 py-1.5 bg-white border rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-50 transition flex items-center gap-1.5 cursor-pointer"
+                title="Download filtered manifest report in CSV format"
+              >
+                <Download className="w-3.5 h-3.5 text-slate-500" />
+                <span>Export CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadManifestExcel}
+                className="px-2.5 py-1.5 bg-white border rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-50 transition flex items-center gap-1.5 cursor-pointer"
+                title="Download complete manifest report in Excel (.xlsx) format"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-slate-500" />
+                <span>Export Excel</span>
+              </button>
+              <button
+                type="button"
+                disabled={isReconcilingAll}
+                onClick={handleAutoReconcileAllPending}
+                className="px-2.5 py-1.5 bg-white border rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-50 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                title="Scan & automatically reconcile pending manifest orders that already have uploaded videos in the system"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${isReconcilingAll ? 'animate-spin' : ''}`} />
+                <span>{isReconcilingAll ? 'Checking Videos...' : 'Auto-Reconcile Videos'}</span>
+              </button>
 
               {/* Search Input */}
               <div className="relative w-full sm:w-64">
@@ -2214,14 +2160,15 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search Order ID, SKU, Packer..."
-                  className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-500 shadow-inner"
+                  className="w-full pl-8 pr-8 py-1.5 border rounded-lg text-xs text-slate-800 focus:outline-none"
                 />
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    title="Clear search"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -2230,82 +2177,46 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
             </div>
           </div>
 
-          {/* Quick Status Filter Chips */}
-          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setStatusFilter('ALL')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                statusFilter === 'ALL'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
-              }`}
-            >
-              <span>All Orders</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20">
-                {stats.total}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setStatusFilter('Pending')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                statusFilter === 'Pending'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/60'
-              }`}
-            >
-              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-              <span>Pending Packing</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-amber-900/20">
-                {stats.pending}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setStatusFilter('Packed')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                statusFilter === 'Packed'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/60'
-              }`}
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Packed &amp; Verified</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-emerald-900/20">
-                {stats.packed}
-              </span>
-            </button>
-
-            {stats.inProgress > 0 && (
-              <button
-                type="button"
-                onClick={() => setStatusFilter('In Progress')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                  statusFilter === 'In Progress'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200/60'
-                }`}
-              >
-                <span>In Progress</span>
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-blue-900/20">
-                  {stats.inProgress}
-                </span>
-              </button>
-            )}
+          {/* Quick Status Filter + Dropdown Filters */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div className="inline-flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-lg flex-wrap">
+              {(
+                [
+                  { key: 'ALL', label: 'All Orders', n: stats.total, dot: '' },
+                  { key: 'Pending', label: 'Pending Packing', n: stats.pending, dot: 'bg-amber-500' },
+                  { key: 'Packed', label: 'Packed & Verified', n: stats.packed, dot: 'bg-emerald-500' },
+                  ...(stats.inProgress > 0 ? [{ key: 'In Progress', label: 'In Progress', n: stats.inProgress, dot: 'bg-blue-500' }] : []),
+                ] as Array<{ key: string; label: string; n: number; dot: string }>
+              ).map((f) => {
+                const isActive = statusFilter === f.key;
+                return (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setStatusFilter(f.key as any)}
+                    aria-pressed={isActive}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition flex items-center gap-1.5 cursor-pointer ${
+                      isActive ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    {f.dot && <span className={`w-1.5 h-1.5 rounded-full ${f.dot}`} />}
+                    <span>{f.label}</span>
+                    <span className="text-slate-400 tabular-nums">{f.n}</span>
+                  </button>
+                );
+              })}
+            </div>
 
             {/* Secondary Select Dropdown Filters */}
-            <div className="ml-auto flex flex-wrap items-center gap-2">
+            <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
               {/* Packer Filter (Admin Only) */}
               {isUserAdmin && (
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] text-slate-400 font-bold">Packer:</span>
+                <label className="flex items-center gap-1.5">
+                  <span className="text-slate-500">Packer:</span>
                   <select
                     value={packerFilter}
                     onChange={(e) => setPackerFilter(e.target.value)}
-                    className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 cursor-pointer focus:outline-none focus:border-indigo-500"
+                    className="px-2 py-1 border rounded-md text-xs text-slate-800 cursor-pointer focus:outline-none max-w-[12rem]"
                   >
                     <option value="ALL">All Packers</option>
                     {availablePackers.map((u) => (
@@ -2314,31 +2225,31 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                       </option>
                     ))}
                   </select>
-                </div>
+                </label>
               )}
 
               {/* Sort By Dropdown */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-slate-400 font-bold">Sort:</span>
+              <label className="flex items-center gap-1.5">
+                <span className="text-slate-500">Sort:</span>
                 <select
                   value={manifestSortBy}
                   onChange={(e) => setManifestSortBy(e.target.value as any)}
-                  className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 cursor-pointer focus:outline-none focus:border-indigo-500"
+                  className="px-2 py-1 border rounded-md text-xs text-slate-800 cursor-pointer focus:outline-none"
                 >
                   <option value="newest">Recent Added First</option>
                   <option value="oldest">Oldest First</option>
                   <option value="orderId">Order ID (A-Z)</option>
                   <option value="orderIdDesc">Order ID (Z-A)</option>
                 </select>
-              </div>
+              </label>
 
               {/* Platform Filter */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-slate-400 font-bold">Platform:</span>
+              <label className="flex items-center gap-1.5">
+                <span className="text-slate-500">Platform:</span>
                 <select
                   value={platformFilter}
                   onChange={(e) => setPlatformFilter(e.target.value)}
-                  className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 cursor-pointer focus:outline-none focus:border-indigo-500"
+                  className="px-2 py-1 border rounded-md text-xs text-slate-800 cursor-pointer focus:outline-none"
                 >
                   <option value="ALL">All Platforms</option>
                   <option value="Amazon">Amazon</option>
@@ -2346,18 +2257,18 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                   <option value="JioMart">JioMart</option>
                   <option value="Custom">Custom</option>
                 </select>
-              </div>
+              </label>
 
               {/* Page Format / Entries Per Page Dropdown */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-slate-400 font-bold">Show:</span>
+              <label className="flex items-center gap-1.5">
+                <span className="text-slate-500">Show:</span>
                 <select
                   value={String(itemsPerPage)}
                   onChange={(e) => {
                     const val = e.target.value;
                     setItemsPerPage(val === 'ALL' ? 'ALL' : Number(val));
                   }}
-                  className="px-2.5 py-1.5 bg-indigo-50/70 border border-indigo-200 rounded-lg text-xs font-bold text-indigo-800 cursor-pointer focus:outline-none focus:border-indigo-500"
+                  className="px-2 py-1 border rounded-md text-xs text-slate-800 cursor-pointer focus:outline-none"
                 >
                   <option value="10">10 per page</option>
                   <option value="25">25 per page</option>
@@ -2366,7 +2277,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                   <option value="200">200 per page</option>
                   <option value="ALL">All entries</option>
                 </select>
-              </div>
+              </label>
 
               {(statusFilter !== 'ALL' || (isUserAdmin && packerFilter !== 'ALL') || platformFilter !== 'ALL' || searchQuery || manifestSortBy !== 'newest') && (
                 <button
@@ -2378,7 +2289,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                     setSearchQuery('');
                     setManifestSortBy('newest');
                   }}
-                  className="text-xs text-indigo-600 hover:text-indigo-800 font-bold underline cursor-pointer"
+                  className="text-xs text-slate-500 hover:text-slate-900 font-medium cursor-pointer"
                 >
                   Reset Filters
                 </button>
@@ -2388,10 +2299,10 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
 
           {/* Manifest Items List */}
           {filteredManifests.length === 0 ? (
-            <div className="p-12 text-center text-slate-400 space-y-3 border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
-              <Boxes className="w-10 h-10 mx-auto text-slate-300" />
-              <div className="font-bold text-sm text-slate-700">No Matching Orders Found</div>
-              <p className="text-xs text-slate-400 max-w-sm mx-auto">
+            <div className="p-12 text-center text-slate-500 space-y-3 border border-dashed border-slate-200 rounded-lg">
+              <Boxes className="w-8 h-8 mx-auto text-slate-300" />
+              <div className="font-medium text-sm text-slate-800">No Matching Orders Found</div>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">
                 No orders match your currently active filters. Click below to reset all filters and view all orders.
               </p>
               <button
@@ -2403,14 +2314,14 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                   setPlatformFilter('ALL');
                   setSearchQuery('');
                 }}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs"
+                className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-medium transition cursor-pointer inline-flex items-center gap-1.5"
               >
                 Show All Orders ({manifests.length})
               </button>
             </div>
           ) : (
             <>
-              <div className="space-y-3">
+              <div className="border border-slate-200 rounded-lg divide-y divide-slate-200 overflow-hidden">
               {paginatedManifests.map((m) => {
                 const totalItemsCount = m.items.reduce((s, it) => s + it.quantity, 0);
                 const isPacked = m.status === 'Packed' || Boolean(m.packedAt);
@@ -2427,134 +2338,102 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                 const isUnassigned = !assignedEmail && (!assignedName || assignedName === 'unassigned');
                 const isAssignedToOtherUser = !isUnassigned && !isAssignedToMe;
 
+                const ghostBtn = 'px-2 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5 cursor-pointer';
+                const iconBtn = 'p-1.5 rounded-md text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer';
+                const sep = <span className="text-slate-300" aria-hidden="true">·</span>;
+
                 return (
                   <div
                     key={m.id || m.orderId}
-                    className={`border rounded-2xl p-3 sm:p-3.5 transition-all duration-200 space-y-2.5 hover:shadow-md ${
-                      isPacked
-                        ? 'bg-emerald-50/20 border-emerald-200/90 border-l-4 border-l-emerald-500'
-                        : 'bg-white border-slate-200 hover:border-slate-300 border-l-4 border-l-amber-500 shadow-2xs'
-                    }`}
+                    data-testid="manifest-order-row"
+                    className="px-4 py-3.5 hover:bg-slate-50/60 transition-colors"
                   >
-                    {/* Header Row: Order ID, Badges, Metadata & Actions */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-100 pb-2.5">
-                      {/* Left: Order Info & Badges */}
-                      <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <span className="text-sm font-mono font-black text-slate-900 tracking-wide flex items-center gap-1.5 bg-slate-100/80 px-2 py-0.5 rounded-lg border border-slate-200/60">
-                          <span>{m.orderId}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyText(m.orderId, 'Order ID')}
-                            className="p-0.5 text-slate-400 hover:text-indigo-600 rounded transition cursor-pointer"
-                            title="Copy Order ID"
-                          >
-                            <Copy className="w-3 h-3" />
-                          </button>
-                        </span>
+                    {/* Header Row: Order ID, platform, status, people & dates, actions */}
+                    <div className="flex flex-col md:flex-row md:items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <span className="text-sm font-mono font-semibold text-slate-900 inline-flex items-center gap-1">
+                            <span>{m.orderId}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyText(m.orderId, 'Order ID')}
+                              className="p-0.5 text-slate-300 hover:text-slate-700 rounded transition cursor-pointer"
+                              title="Copy Order ID"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                          </span>
+                          <span className="text-xs text-slate-500">{m.platform}</span>
+                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700" data-testid="order-status">
+                            <span className={`w-1.5 h-1.5 rounded-full ${isPacked ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                            <span>{m.status}</span>
+                          </span>
+                        </div>
 
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-slate-100 text-slate-700 border border-slate-200">
-                          {m.platform}
-                        </span>
-
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase flex items-center gap-1 ${
-                            isPacked
-                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                              : 'bg-amber-100 text-amber-800 border border-amber-300'
-                          }`}
-                        >
-                          {isPacked ? <CheckCircle2 className="w-3 h-3 text-emerald-600" /> : <Clock className="w-3 h-3 text-amber-600" />}
-                          <span>{m.status}</span>
-                        </span>
-
-                        {/* Inline Assigned Packer & Processed Info */}
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] border-t sm:border-t-0 sm:border-l border-slate-200/80 pt-1.5 sm:pt-0 sm:pl-2 w-full sm:w-auto">
-                          {/* Assigned Packer Badge */}
-                          <span className="inline-flex items-center gap-1 bg-indigo-50/90 text-indigo-950 border border-indigo-200/80 px-2.5 py-1 rounded-md font-medium shadow-2xs" title="Assigned Packer responsible for packing this order">
-                            <UserCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                            <span className="text-indigo-600 font-bold">Assigned To:</span>
-                            <span className="font-extrabold text-indigo-950">{m.assignedPackerName || 'Unassigned'}</span>
+                        {/* Assigned packer, processed by + date, packed date */}
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
+                          <span title="Assigned Packer responsible for packing this order">
+                            Assigned to: <span className="font-medium text-slate-800">{m.assignedPackerName || 'Unassigned'}</span>
                           </span>
 
-                          {/* Processed / Created By Badge with Date & Time */}
                           {(m.processedByName || m.processedAt) && (
-                            <span
-                              className="inline-flex items-center gap-1.5 bg-slate-100/90 text-slate-800 border border-slate-200/90 px-2.5 py-1 rounded-md font-medium shadow-2xs"
-                              title={`Created & Processed${m.processedByName ? ` by ${m.processedByName}` : ''}${m.processedAt ? ` on ${fmtDate(m.processedAt)} at ${fmtTime(m.processedAt)}` : ''}`}
-                            >
-                              <Shield className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                              <span className="text-slate-500 font-bold">Processed By:</span>
-                              <span className="font-bold text-slate-900">{m.processedByName || 'Operator'}</span>
-                              {m.processedAt && (
-                                <span className="inline-flex items-center gap-1 text-slate-600 text-[10px] font-mono bg-white px-1.5 py-0.5 rounded border border-slate-200/80 ml-0.5">
-                                  <Calendar className="w-2.5 h-2.5 text-indigo-500 shrink-0" />
-                                  <span className="font-semibold text-slate-800">
-                                    {fmtDate(m.processedAt)}
-                                  </span>
-                                  <span className="text-slate-300">•</span>
-                                  <span>
-                                    {fmtTime(m.processedAt)}
-                                  </span>
-                                </span>
-                              )}
-                            </span>
+                            <>
+                              {sep}
+                              <span
+                                title={`Created & Processed${m.processedByName ? ` by ${m.processedByName}` : ''}${m.processedAt ? ` on ${fmtDate(m.processedAt)} at ${fmtTime(m.processedAt)}` : ''}`}
+                              >
+                                Processed by: <span className="font-medium text-slate-800">{m.processedByName || 'Operator'}</span>
+                                {m.processedAt && (
+                                  <span> on {fmtDate(m.processedAt)}, {fmtTime(m.processedAt)}</span>
+                                )}
+                              </span>
+                            </>
                           )}
 
-                          {/* Packed Date & Time Badge (only once the order is packed) */}
+                          {/* Packed Date & Time (only once the order is packed) */}
                           {isPacked && m.packedAt && (
-                            <span
-                              className="inline-flex items-center gap-1.5 bg-emerald-50/90 text-emerald-900 border border-emerald-200/90 px-2.5 py-1 rounded-md font-medium shadow-2xs"
-                              title={`Packed${m.packedByName ? ` by ${m.packedByName}` : ''} on ${fmtDate(m.packedAt)} at ${fmtTime(m.packedAt)}`}
-                              data-testid="packed-at-badge"
-                            >
-                              <PackageCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              <span className="text-emerald-700 font-bold">Packed:</span>
-                              <span className="inline-flex items-center gap-1 text-slate-600 text-[10px] font-mono bg-white px-1.5 py-0.5 rounded border border-emerald-200/80">
-                                <Calendar className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
-                                <span className="font-semibold text-slate-800">{fmtDate(m.packedAt)}</span>
-                                <span className="text-slate-300">•</span>
-                                <span>{fmtTime(m.packedAt)}</span>
+                            <>
+                              {sep}
+                              <span
+                                title={`Packed${m.packedByName ? ` by ${m.packedByName}` : ''} on ${fmtDate(m.packedAt)} at ${fmtTime(m.packedAt)}`}
+                                data-testid="packed-at-badge"
+                              >
+                                Packed: <span className="font-medium text-slate-800">{fmtDate(m.packedAt)}, {fmtTime(m.packedAt)}</span>
                               </span>
-                            </span>
+                            </>
                           )}
                         </div>
                       </div>
 
-                      {/* Right Side: Total Items Badge & Action Buttons */}
-                      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                        <span className="text-[11px] font-mono font-bold text-indigo-700 bg-indigo-50/90 border border-indigo-200/80 px-2.5 py-1 rounded-lg">
-                          {totalItemsCount} {totalItemsCount === 1 ? 'Item' : 'Items'} ({m.items.length} {m.items.length === 1 ? 'SKU' : 'SKUs'})
+                      {/* Right Side: Item count & actions */}
+                      <div className="flex items-center justify-between md:justify-end gap-1 shrink-0">
+                        <span className="text-xs text-slate-500 tabular-nums mr-2">
+                          {totalItemsCount} {totalItemsCount === 1 ? 'Item' : 'Items'} · {m.items.length} {m.items.length === 1 ? 'SKU' : 'SKUs'}
                         </span>
 
-                        <div className="flex items-center gap-1.5">
-                          {/* Packing Status / Action Button */}
+                        <div className="flex items-center gap-0.5">
                           {isPacked ? (
-                            <div className="flex items-center gap-1.5">
-                              <div className="px-2.5 py-1.5 bg-emerald-50 border border-emerald-300/80 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs select-none" title="Order is already packed & completed">
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                <span>Packed</span>
-                              </div>
-
+                            <>
                               {m.videoDriveUrl ? (
                                 <a
                                   href={m.videoDriveUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs rounded-xl border border-blue-200/90 transition flex items-center gap-1.5 shadow-2xs hover:shadow-xs"
+                                  className={ghostBtn}
                                   title="Open recorded packing video in Google Drive"
                                 >
-                                  <Video className="w-3.5 h-3.5 text-blue-600" />
+                                  <Video className="w-3.5 h-3.5" />
                                   <span className="hidden sm:inline">Drive Video</span>
-                                  <ExternalLink className="w-3 h-3 text-blue-400" />
+                                  <ExternalLink className="w-3 h-3 text-slate-400" />
                                 </a>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => handleOpenResolveModal(m)}
-                                  className="px-2 py-1.5 bg-slate-50 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 font-bold text-xs rounded-xl border border-slate-200 transition flex items-center gap-1 shadow-2xs cursor-pointer"
+                                  className={ghostBtn}
                                   title="Check or link recorded video URL to this packed order"
                                 >
-                                  <Video className="w-3.5 h-3.5 text-slate-400 hover:text-indigo-600" />
+                                  <Video className="w-3.5 h-3.5" />
                                   <span className="hidden sm:inline">Link Video</span>
                                 </button>
                               )}
@@ -2562,34 +2441,28 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleOpenResolveModal(m)}
-                                className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
+                                className={iconBtn}
                                 title="Check or update linked video URL"
                               >
                                 <Wrench className="w-3.5 h-3.5" />
                               </button>
-                            </div>
+                            </>
                           ) : isAssignedToOtherUser ? (
-                            <>
-                              <div
-                                className="px-2.5 py-1.5 bg-slate-100 border border-slate-200 text-slate-600 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-2xs select-none"
-                                title={`This order is assigned to ${m.assignedPackerName || 'another packer'}`}
-                              >
-                                <UserCheck className="w-3.5 h-3.5 text-indigo-500" />
-                                <span>Assigned to <strong className="font-bold text-slate-800">{m.assignedPackerName || 'Packer'}</strong></span>
-                              </div>
-                            </>
+                            <span
+                              className="px-2 py-1 text-xs text-slate-400 select-none"
+                              title={`This order is assigned to ${m.assignedPackerName || 'another packer'}`}
+                            >
+                              Assigned to {m.assignedPackerName || 'Packer'}
+                            </span>
                           ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => onStartPackingOrder && onStartPackingOrder(m.orderId, m)}
-                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer shadow-emerald-600/20"
-                                title="Start packing this order & verify barcodes via live camera"
-                              >
-                                <Boxes className="w-3.5 h-3.5" />
-                                <span>Start Packing</span>
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              onClick={() => onStartPackingOrder && onStartPackingOrder(m.orderId, m)}
+                              className="px-2.5 py-1 bg-indigo-600 text-white font-medium text-xs rounded-md transition flex items-center gap-1.5 cursor-pointer mr-1"
+                              title="Start packing this order & verify barcodes via live camera"
+                            >
+                              <span>Start Packing</span>
+                            </button>
                           )}
 
                           {isUserAdmin && (
@@ -2597,16 +2470,15 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleStartEditManifest(m)}
-                                className="px-2 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-xl border border-indigo-200 transition flex items-center gap-1 cursor-pointer shadow-2xs"
+                                className={iconBtn}
                                 title="Edit manifest order"
                               >
                                 <Edit2 className="w-3.5 h-3.5" />
-                                <span className="hidden lg:inline">Edit</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteManifest(m.id, m.orderId)}
-                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                                className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
                                 title="Delete from manifest"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -2617,169 +2489,94 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                       </div>
                     </div>
 
-                    {/* Mobile/Tablet Packer Info */}
-                    <div className="flex md:hidden flex-wrap items-center justify-between gap-1.5 text-[11px] bg-slate-50 p-2 rounded-xl border border-slate-200/80">
-                      <div className="flex items-center gap-1 bg-indigo-50/90 text-indigo-950 border border-indigo-200 px-2 py-0.5 rounded-md">
-                        <UserCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                        <span className="text-indigo-500 font-bold">Assigned To:</span>
-                        <span className="font-extrabold text-indigo-950">{m.assignedPackerName || 'Unassigned'}</span>
-                      </div>
-
-                      {(m.processedByName || m.processedAt) && (
-                        <div className="flex flex-wrap items-center gap-1.5 text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded-md">
-                          <span className="text-slate-400 font-bold">Processed By:</span>
-                          <span className="font-bold text-slate-800">{m.processedByName || 'Operator'}</span>
-                          {m.processedAt && (
-                            <span className="text-slate-600 text-[10px] font-mono flex items-center gap-1 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-100">
-                              <Calendar className="w-2.5 h-2.5 text-indigo-500 shrink-0" />
-                              <span className="font-semibold text-slate-800">
-                                {fmtDate(m.processedAt)}
-                              </span>
-                              <span className="text-slate-300">•</span>
-                              <span>
-                                {fmtTime(m.processedAt)}
-                              </span>
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      {isPacked && m.packedAt && (
-                        <div className="flex flex-wrap items-center gap-1.5 text-emerald-900 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md" data-testid="packed-at-badge-mobile">
-                          <span className="text-emerald-700 font-bold">Packed:</span>
-                          <span className="text-slate-600 text-[10px] font-mono flex items-center gap-1 bg-white px-1.5 py-0.5 rounded border border-emerald-100">
-                            <Calendar className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
-                            <span className="font-semibold text-slate-800">{fmtDate(m.packedAt)}</span>
-                            <span className="text-slate-300">•</span>
-                            <span>{fmtTime(m.packedAt)}</span>
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Multi-Column Responsive Grid for Product Items (Eliminates empty horizontal space) */}
-                    <div className="bg-slate-50/60 border border-slate-200/80 rounded-xl p-2">
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                        {m.items.map((it) => (
+                    {/* Product items: flat rows, several per line on wide screens */}
+                    <div className="mt-2.5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-2">
+                      {m.items.map((it) => (
+                        <div key={it.id || it.sku} className="flex items-center gap-2.5 min-w-0" data-testid="manifest-item">
                           <div
-                            key={it.id || it.sku}
-                            className="bg-white border border-slate-200/90 hover:border-indigo-300 rounded-xl p-2.5 shadow-2xs hover:shadow-xs transition duration-150 flex flex-col justify-between gap-2 group relative"
+                            onClick={() => it.imageUrl && setSelectedPreviewImage(it.imageUrl)}
+                            className={`w-8 h-8 rounded-md border border-slate-200 shrink-0 flex items-center justify-center overflow-hidden ${
+                              it.imageUrl ? 'cursor-pointer hover:opacity-80 transition' : ''
+                            }`}
+                            title={it.imageUrl ? 'Click to view full image' : ''}
                           >
-                            {/* Product Header: Thumbnail & Title */}
-                            <div className="flex items-start gap-2 min-w-0">
-                              <div
-                                onClick={() => it.imageUrl && setSelectedPreviewImage(it.imageUrl)}
-                                className={`w-9 h-9 rounded-lg bg-slate-50 border border-slate-200 p-0.5 shrink-0 flex items-center justify-center overflow-hidden ${
-                                  it.imageUrl ? 'cursor-pointer hover:border-indigo-400 hover:scale-105 transition' : ''
-                                }`}
-                                title={it.imageUrl ? 'Click to view full image' : ''}
-                              >
-                                <SmartProductImage
-                                  src={it.imageUrl}
-                                  alt={it.productName}
-                                  className="w-full h-full object-cover rounded-md"
-                                />
-                              </div>
+                            <SmartProductImage
+                              src={it.imageUrl}
+                              alt={it.productName}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
 
-                              <div className="min-w-0 flex-1">
-                                <div className="text-xs font-bold text-slate-900 line-clamp-2 leading-tight" title={it.productName || it.shortName}>
-                                  {it.productName || it.shortName}
-                                </div>
-                              </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-medium text-slate-900 line-clamp-2 leading-snug" title={it.productName || it.shortName}>
+                              {it.productName || it.shortName}
                             </div>
-
-                            {/* Middle: GTIN & SKU Info */}
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-500 font-mono bg-slate-50/80 p-1.5 rounded-lg border border-slate-100">
+                            <div className="flex flex-wrap items-center gap-x-2.5 text-[11px] text-slate-500 font-mono">
                               {it.gtin && (
                                 <span
                                   onClick={() => handleCopyText(it.gtin, 'GTIN Barcode')}
-                                  className="hover:text-indigo-600 cursor-pointer transition flex items-center gap-1 min-w-0 truncate"
+                                  className="hover:text-slate-900 cursor-pointer transition truncate"
                                   title="Click to copy GTIN Barcode"
                                 >
-                                  <span className="text-slate-400">GTIN:</span>
-                                  <span className="font-semibold text-slate-700 truncate">{it.gtin}</span>
-                                  <Copy className="w-2.5 h-2.5 text-slate-400 group-hover:text-indigo-500 transition shrink-0" />
+                                  GTIN {it.gtin}
                                 </span>
                               )}
-                              {it.gtin && it.sku && <span className="text-slate-300">•</span>}
                               {it.sku && (
                                 <span
                                   onClick={() => handleCopyText(it.sku, 'SKU Code')}
-                                  className="hover:text-indigo-600 cursor-pointer transition flex items-center gap-1 min-w-0 truncate"
+                                  className="hover:text-slate-900 cursor-pointer transition truncate"
                                   title="Click to copy SKU"
                                 >
-                                  <span className="text-slate-400">SKU:</span>
-                                  <span className="font-semibold text-slate-700 truncate">{it.sku}</span>
-                                  <Copy className="w-2.5 h-2.5 text-slate-400 group-hover:text-indigo-500 transition shrink-0" />
+                                  SKU {it.sku}
                                 </span>
-                              )}
-                            </div>
-
-                            {/* Bottom Bar: QTY Unit Display / Stepper */}
-                            <div className="flex items-center justify-between pt-1 border-t border-slate-100 mt-0.5">
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                                Pack Quantity
-                              </span>
-
-                              {isPacked ? (
-                                /* For completed / packed record manifest: read-only clean quantity badge, no edit buttons */
-                                <span
-                                  className={`px-2.5 py-0.5 rounded text-xs font-mono font-black transition ${
-                                    it.quantity > 1
-                                      ? 'bg-amber-500 text-white shadow-2xs'
-                                      : 'bg-slate-100 text-slate-800 border border-slate-200 shadow-2xs'
-                                  }`}
-                                  title={it.quantity > 1 ? 'Multi-unit item: Ensure multiple units are packed!' : 'Quantity'}
-                                >
-                                  QTY: {it.quantity}
-                                </span>
-                              ) : (
-                                /* Interactive Unit Qty Control for Pending Orders */
-                                <div className="flex items-center gap-1 bg-slate-100/90 rounded-lg p-0.5 border border-slate-200">
-                                  {isUserAdmin && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleQuickUpdateItemQty(m, it.sku || it.id, -1)}
-                                      disabled={it.quantity <= 1}
-                                      className="w-5 h-5 flex items-center justify-center rounded text-slate-600 hover:text-indigo-700 hover:bg-white disabled:opacity-40 transition cursor-pointer font-bold text-xs"
-                                      title="Decrease Quantity"
-                                    >
-                                      -
-                                    </button>
-                                  )}
-
-                                  <span
-                                    className={`px-2 py-0.5 rounded text-xs font-mono font-black transition ${
-                                      it.quantity > 1
-                                        ? 'bg-amber-500 text-white shadow-2xs'
-                                        : 'bg-white text-slate-800 border border-slate-200 shadow-2xs'
-                                    }`}
-                                    title={it.quantity > 1 ? 'Multi-unit item: Ensure multiple units are picked!' : 'Quantity'}
-                                  >
-                                    QTY: {it.quantity}
-                                  </span>
-
-                                  {isUserAdmin && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleQuickUpdateItemQty(m, it.sku || it.id, 1)}
-                                      className="w-5 h-5 flex items-center justify-center rounded text-slate-600 hover:text-indigo-700 hover:bg-white transition cursor-pointer font-bold text-xs"
-                                      title="Increase Quantity"
-                                    >
-                                      +
-                                    </button>
-                                  )}
-                                </div>
                               )}
                             </div>
                           </div>
-                        ))}
-                      </div>
+
+                          {/* Pack quantity (stepper for pending orders, admins only) */}
+                          {isPacked || !isUserAdmin ? (
+                            <span
+                              className={`text-xs tabular-nums shrink-0 ${it.quantity > 1 ? 'font-semibold text-amber-700' : 'text-slate-600'}`}
+                              title={it.quantity > 1 ? 'Multi-unit item: Ensure multiple units are packed!' : 'Pack quantity'}
+                              data-testid="item-qty"
+                            >
+                              Qty {it.quantity}
+                            </span>
+                          ) : (
+                            <div className="flex items-center shrink-0 border border-slate-200 rounded-md">
+                              <button
+                                type="button"
+                                onClick={() => handleQuickUpdateItemQty(m, it.sku || it.id, -1)}
+                                disabled={it.quantity <= 1}
+                                className="w-6 h-6 flex items-center justify-center text-slate-500 hover:text-slate-900 disabled:opacity-30 transition cursor-pointer text-xs"
+                                title="Decrease Quantity"
+                              >
+                                −
+                              </button>
+                              <span
+                                className={`min-w-[3.25rem] text-center text-xs tabular-nums ${it.quantity > 1 ? 'font-semibold text-amber-700' : 'text-slate-700'}`}
+                                title={it.quantity > 1 ? 'Multi-unit item: Ensure multiple units are picked!' : 'Pack quantity'}
+                                data-testid="item-qty"
+                              >
+                                Qty {it.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleQuickUpdateItemQty(m, it.sku || it.id, 1)}
+                                className="w-6 h-6 flex items-center justify-center text-slate-500 hover:text-slate-900 transition cursor-pointer text-xs"
+                                title="Increase Quantity"
+                              >
+                                +
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
                     </div>
 
                     {m.notes && (
-                      <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 font-medium">
-                        <span className="font-bold">Note: </span>
+                      <div className="mt-2 text-xs text-slate-500">
+                        <span className="font-medium text-slate-700">Note: </span>
                         {m.notes}
                       </div>
                     )}
@@ -2792,11 +2589,11 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
             {itemsPerPage !== 'ALL' && totalPages > 1 ? (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-slate-100 text-xs">
                 <div className="text-slate-500 font-medium">
-                  Showing <span className="font-bold text-slate-800">{(currentPage - 1) * Number(itemsPerPage) + 1}</span> to{' '}
-                  <span className="font-bold text-slate-800">
+                  Showing <span className="font-medium text-slate-800">{(currentPage - 1) * Number(itemsPerPage) + 1}</span> to{' '}
+                  <span className="font-medium text-slate-800">
                     {Math.min(currentPage * Number(itemsPerPage), filteredManifests.length)}
                   </span>{' '}
-                  of <span className="font-bold text-slate-800">{filteredManifests.length}</span> orders
+                  of <span className="font-medium text-slate-800">{filteredManifests.length}</span> orders
                 </div>
 
                 <div className="flex items-center gap-1.5 self-center sm:self-auto">
@@ -2804,7 +2601,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                     type="button"
                     disabled={currentPage === 1}
                     onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent font-bold cursor-pointer transition"
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent font-medium cursor-pointer transition"
                   >
                     Previous
                   </button>
@@ -2825,11 +2622,11 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                           type="button"
                           disabled={typeof p !== 'number'}
                           onClick={() => typeof p === 'number' && setCurrentPage(p)}
-                          className={`w-8 h-8 rounded-xl font-mono text-xs font-bold transition cursor-pointer ${
+                          className={`w-7 h-7 rounded-lg font-mono text-xs font-medium transition cursor-pointer ${
                             p === currentPage
                               ? 'bg-indigo-600 text-white shadow-xs'
                               : typeof p === 'number'
-                              ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200'
+                              ? 'text-slate-600 hover:bg-slate-100'
                               : 'text-slate-400 cursor-default'
                           }`}
                         >
@@ -2842,7 +2639,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                     type="button"
                     disabled={currentPage >= totalPages}
                     onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent font-bold cursor-pointer transition"
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent font-medium cursor-pointer transition"
                   >
                     Next
                   </button>

@@ -36,11 +36,11 @@ const txt = (await badges.first().innerText()).replace(/\s+/g, ' ');
 const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const pd = new Date(packed);
 const want = `${String(pd.getDate()).padStart(2, '0')}-${mon[pd.getMonth()]}-${String(pd.getFullYear()).slice(2)}`;
-check('badge shows DD-MMM-YY packed date', txt.includes('Packed:') && txt.includes(want), txt);
+check('badge shows DD-MMM-YY packed date', /Packed:?/.test(txt) && txt.includes(want), txt);
 check('badge shows packed time HH:MM', txt.includes(`${String(pd.getHours()).padStart(2, '0')}:${String(pd.getMinutes()).padStart(2, '0')}`), txt);
 const card = badges.first().locator('xpath=ancestor::div[contains(@class,"flex-wrap")][1]');
-check('badge sits beside Processed By', /Processed By:/.test(await card.innerText()), (await card.innerText()).replace(/\s+/g, ' '));
-check('processed date still shown', (await page.locator('main').innerText()).includes('Processed By:'));
+check('badge sits beside Processed By', /Processed by:?/i.test(await card.innerText()), (await card.innerText()).replace(/\s+/g, ' '));
+check('processed date still shown', /Processed by/i.test(await page.locator('main').innerText()));
 if (SHOT) {
   await badges.first().scrollIntoViewIfNeeded();
   const b = await badges.first().boundingBox();
