@@ -1558,6 +1558,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
             label: 'Total Manifest Orders',
             value: stats.total,
             dot: '',
+            tone: 'text-slate-900',
             title: 'Click to view all manifest orders',
             active: activeSubTab === 'manifest' && statusFilter === 'ALL',
             onClick: () => { setActiveSubTab('manifest'); setStatusFilter('ALL'); setSearchQuery(''); },
@@ -1567,6 +1568,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
             label: 'Pending Packing',
             value: stats.pending,
             dot: 'bg-amber-500',
+            tone: 'text-amber-600',
             title: 'Click to filter Pending packing orders',
             active: activeSubTab === 'manifest' && statusFilter === 'Pending',
             onClick: () => { setActiveSubTab('manifest'); setStatusFilter('Pending'); setSearchQuery(''); },
@@ -1576,6 +1578,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
             label: 'Packed & Verified',
             value: stats.packed,
             dot: 'bg-emerald-500',
+            tone: 'text-emerald-600',
             title: 'Click to filter Packed orders',
             active: activeSubTab === 'manifest' && statusFilter === 'Packed',
             onClick: () => { setActiveSubTab('manifest'); setStatusFilter('Packed'); setSearchQuery(''); },
@@ -1586,6 +1589,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                 label: 'GTIN Catalog Size',
                 value: `${gtinCatalog.length} Items`,
                 dot: '',
+                tone: 'text-blue-600',
                 title: 'Click to view GTIN Barcode Catalog',
                 active: activeSubTab === 'gtin',
                 onClick: () => { setActiveSubTab('gtin'); setGtinSearchQuery(''); },
@@ -1609,7 +1613,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                   {t.dot && <span className={`w-1.5 h-1.5 rounded-full ${t.dot}`} />}
                   <span>{t.label}</span>
                 </div>
-                <div className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">{t.value}</div>
+                <div className={`mt-1 text-2xl font-semibold tabular-nums ${t.tone}`}>{t.value}</div>
               </button>
             ))}
           </div>
@@ -1621,7 +1625,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
         const tabCls = (active: boolean) =>
           `-mb-px py-2.5 text-sm font-medium transition flex items-center gap-2 cursor-pointer shrink-0 border-b-2 ${
             active
-              ? 'border-slate-900 text-slate-900'
+              ? 'border-blue-600 text-slate-900'
               : 'border-transparent text-slate-500 hover:text-slate-900'
           }`;
         const count = 'text-xs font-normal text-slate-400 tabular-nums';
@@ -2321,7 +2325,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
             </div>
           ) : (
             <>
-              <div className="border border-slate-200 rounded-lg divide-y divide-slate-200 overflow-hidden">
+              <div className="border border-slate-200 rounded-lg overflow-hidden">
               {paginatedManifests.map((m) => {
                 const totalItemsCount = m.items.reduce((s, it) => s + it.quantity, 0);
                 const isPacked = m.status === 'Packed' || Boolean(m.packedAt);
@@ -2346,7 +2350,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                   <div
                     key={m.id || m.orderId}
                     data-testid="manifest-order-row"
-                    className="px-4 py-3.5 hover:bg-slate-50/60 transition-colors"
+                    className={`px-4 py-3.5 hover:bg-slate-50/60 transition-colors border-b border-slate-200 last:border-b-0 border-l-2 ${isPacked ? 'border-l-emerald-500' : 'border-l-amber-500'}`}
                   >
                     {/* Header Row: Order ID, platform, status, people & dates, actions */}
                     <div className="flex flex-col md:flex-row md:items-start justify-between gap-2">
@@ -2364,7 +2368,12 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                             </button>
                           </span>
                           <span className="text-xs text-slate-500">{m.platform}</span>
-                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700" data-testid="order-status">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                              isPacked ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+                            }`}
+                            data-testid="order-status"
+                          >
                             <span className={`w-1.5 h-1.5 rounded-full ${isPacked ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                             <span>{m.status}</span>
                           </span>
@@ -2390,17 +2399,21 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                             </>
                           )}
 
-                          {/* Packed Date & Time (only once the order is packed) */}
-                          {isPacked && m.packedAt && (
-                            <>
-                              {sep}
-                              <span
-                                title={`Packed${m.packedByName ? ` by ${m.packedByName}` : ''} on ${fmtDate(m.packedAt)} at ${fmtTime(m.packedAt)}`}
-                                data-testid="packed-at-badge"
-                              >
-                                Packed: <span className="font-medium text-slate-800">{fmtDate(m.packedAt)}, {fmtTime(m.packedAt)}</span>
-                              </span>
-                            </>
+                          {/* Packed Date & Time: green once packed, "Not packed yet" before */}
+                          {sep}
+                          {isPacked ? (
+                            <span
+                              className="inline-flex items-center gap-1 text-emerald-700"
+                              title={m.packedAt ? `Packed${m.packedByName ? ` by ${m.packedByName}` : ''} on ${fmtDate(m.packedAt)} at ${fmtTime(m.packedAt)}` : 'Packed (time not recorded)'}
+                              data-testid="packed-at-badge"
+                            >
+                              <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                              Packed:{' '}
+                              <span className="font-semibold">{m.packedAt ? `${fmtDate(m.packedAt)}, ${fmtTime(m.packedAt)}` : '—'}</span>
+                              {m.packedByName && <span className="text-slate-500"> by {m.packedByName}</span>}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400" data-testid="packed-at-pending">Packed: not yet</span>
                           )}
                         </div>
                       </div>
@@ -2419,12 +2432,12 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                                   href={m.videoDriveUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className={ghostBtn}
+                                  className="px-2 py-1 rounded-md text-xs font-medium text-blue-600 hover:bg-blue-50 transition flex items-center gap-1.5 cursor-pointer"
                                   title="Open recorded packing video in Google Drive"
                                 >
                                   <Video className="w-3.5 h-3.5" />
                                   <span className="hidden sm:inline">Drive Video</span>
-                                  <ExternalLink className="w-3 h-3 text-slate-400" />
+                                  <ExternalLink className="w-3 h-3 opacity-60" />
                                 </a>
                               ) : (
                                 <button
@@ -2458,7 +2471,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                             <button
                               type="button"
                               onClick={() => onStartPackingOrder && onStartPackingOrder(m.orderId, m)}
-                              className="px-2.5 py-1 bg-indigo-600 text-white font-medium text-xs rounded-md transition flex items-center gap-1.5 cursor-pointer mr-1"
+                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs rounded-md transition flex items-center gap-1.5 cursor-pointer mr-1"
                               title="Start packing this order & verify barcodes via live camera"
                             >
                               <span>Start Packing</span>
