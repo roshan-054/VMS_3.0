@@ -85,6 +85,8 @@ const ADMIN_ACTIONS = [
   'getSupabaseConfig', 'saveSupabaseConfig', 'supabaseImport', 'supabaseSweep', 'setUserPermissions'
 ];
 
+const FAST_ACTIONS_ = ['getVideoChunk', 'uploadChunk', 'heartbeatUpload'];
+
 function doPost(e) {
   try {
     const raw = (e && e.postData && e.postData.contents) || '{}';
@@ -98,7 +100,10 @@ function doPost(e) {
       authorizeRequest_(a, p.token);
       // Any other administrator-only action keeps needing an Admin or Super Admin.
       if (ADMIN_ACTIONS.indexOf(a) !== -1 && !ACTION_PERMISSIONS_[a]) admin_(p.token);
-      try { applySheetDateFormats_(false); } catch (_) {}
+      // Video reads and upload pieces are called many times a second while someone watches or
+      // uploads. They never write dates, so they skip the (sometimes long) hourly date tidy-up
+      // that every other request may run.
+      if (FAST_ACTIONS_.indexOf(a) === -1) { try { applySheetDateFormats_(false); } catch (_) {} }
     }
     switch(a) {
       case 'health': return output_({success:true, status:'online', version:'3.0.0', service:'Order Packing Video System (VMS 3.0)'});

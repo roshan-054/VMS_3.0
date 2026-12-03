@@ -80,9 +80,10 @@ async function run(streamWorks, { workers = 'allow', hardReload = false } = {}) 
     await new Promise((r) => { v.addEventListener('seeked', r, { once: true }); setTimeout(r, 8000); });
     return { w: v.videoWidth, h: v.videoHeight, source: v.dataset.source, t: v.currentTime, playing: !v.paused };
   });
+  const previewGone = await page.locator('#hq-player-preview-while-loading').count().then((n) => n === 0);
   const chunkCalls = backend.calls.filter((c) => c.action === 'getVideoChunk').length;
   await browser.close();
-  return { firstFrameMs, previewShownMs, hardReloadedUncontrolled, ...info, chunkCalls, streamMB: Math.round(streamBytes / 1048576) };
+  return { firstFrameMs, previewShownMs, previewGone, hardReloadedUncontrolled, ...info, chunkCalls, streamMB: Math.round(streamBytes / 1048576) };
 }
 
 const results = [];
@@ -94,8 +95,10 @@ check('seeking to 0:30 works without downloading everything first', s.t >= 29.5,
 check('no Apps Script chunk calls needed', s.chunkCalls === 0, s.chunkCalls);
 const f = await run(false);
 check('when Drive streaming is blocked, streams through the backend instead', f.source === 'backend-stream' && f.w === 1920, `${f.firstFrameMs} ms via ${f.source}, ${f.chunkCalls} chunk calls`);
-check('backend stream shows the first frame within 15 s (3 s per backend call)', f.firstFrameMs < 15000, `${f.firstFrameMs} ms`);
+check('backend stream shows the first frame within 12 s (3 s per backend call)', f.firstFrameMs < 12000, `${f.firstFrameMs} ms`);
 check('backend stream seeks to 0:30', f.t >= 29.5, `t=${f.t}`);
+check('while the backend stream starts, the Drive preview shows within 4 s', f.previewShownMs > 0 && f.previewShownMs < 4000, `${f.previewShownMs} ms`);
+check('then "play full quality" switches to the original', f.previewGone === true, f.previewGone);
 const h = await run(false, { hardReload: true });
 check('after a hard reload (Ctrl+Shift+R) it still streams through the backend', h.hardReloadedUncontrolled === true && h.source === 'backend-stream' && h.firstFrameMs < 15000, `uncontrolled after reload: ${h.hardReloadedUncontrolled}; ${h.firstFrameMs} ms via ${h.source}`);
 const d = await run(false, { workers: 'block' });

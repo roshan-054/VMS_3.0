@@ -129,10 +129,10 @@ export function getDriveStreamUrl(fileId: string): string {
 }
 
 // When the direct Drive stream fails on this computer (blocked network, Drive refusing anonymous
-// reads), remember it for a week so later videos skip straight to the backend stream instead of
+// reads), remember it for 12 hours so later videos skip straight to the backend stream instead of
 // waiting for the direct stream to time out every time.
 const STREAM_BROKEN_KEY = 'vms_drive_stream_broken_until';
-const STREAM_BROKEN_MS = 7 * 24 * 3600 * 1000;
+const STREAM_BROKEN_MS = 12 * 3600 * 1000; // try the direct stream again after 12 hours
 let streamFailures = 0;
 function readBrokenUntil(): number {
   try {

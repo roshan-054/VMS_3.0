@@ -26,7 +26,7 @@ import { ensureVideoStreamWorker, getBackendStreamUrl } from '../lib/videoStream
 
 // Full quality tries three ways to play the original file, fastest first:
 //  direct:   the browser streams it straight from Google Drive (starts in a second or two).
-//  backend:  streamed through the Apps Script backend in 4 MB pieces (starts in a few seconds).
+//  backend:  streamed through the Apps Script backend in 2 MB pieces (starts in a few seconds).
 //  download: the whole file is downloaded through the backend, then played (slow for big files).
 type OriginalSource = 'direct' | 'backend' | 'download';
 const firstSource = (): OriginalSource => (isDriveStreamUsable() ? 'direct' : 'backend');
@@ -35,6 +35,9 @@ const START_TIMEOUT_MS: Record<OriginalSource, number> = { direct: 6000, backend
 
 // The back / forward buttons and arrow keys jump this many seconds.
 const SKIP_SECONDS = 5;
+
+// Show the Drive preview if full quality has not shown a picture within this time.
+const PREVIEW_AFTER_MS = 2500;
 
 // Get the stream worker in place early so it is ready by the time a video is opened.
 if (typeof window !== 'undefined') ensureVideoStreamWorker().catch(() => {});
@@ -77,6 +80,10 @@ export const HighQualityVideoPlayer: React.FC<HighQualityVideoPlayerProps> = ({
   // When full quality has to be downloaded whole, the Drive preview plays meanwhile and the
   // viewer switches over when the download is done (fullReady = they chose to, or it was instant).
   const [fullReady, setFullReady] = useState(false);
+  // A stream that shows nothing for a few seconds gets the Drive preview on top meanwhile, so
+  // nobody waits on a black screen. The viewer switches to full quality once it is ready.
+  const [previewMeanwhile, setPreviewMeanwhile] = useState(false);
+  const [previewDismissed, setPreviewDismissed] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -103,6 +110,8 @@ export const HighQualityVideoPlayer: React.FC<HighQualityVideoPlayerProps> = ({
     setSource(firstSource());
     setStreamStarted(false);
     setFullReady(false);
+    setPreviewMeanwhile(false);
+    setPreviewDismissed(false);
   }, [fileId, localBlobUrl]);
 
   useEffect(() => {
@@ -137,6 +146,14 @@ export const HighQualityVideoPlayer: React.FC<HighQualityVideoPlayerProps> = ({
   const nativeSrc = playerMode === 'local_master' ? localBlobUrl || '' : playerMode === 'original' ? streamUrl || (fullReady ? originalUrl : '') : '';
   const isStreaming = Boolean(streamUrl);
   const previewWhileLoading = playerMode === 'original' && Boolean(fileId) && !nativeSrc && source === 'download' && !originalError;
+
+  const showPreviewOverStream = isStreaming && previewMeanwhile && !previewDismissed;
+
+  useEffect(() => {
+    if (!isStreaming || streamStarted || previewMeanwhile) return;
+    const t = setTimeout(() => setPreviewMeanwhile(true), PREVIEW_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [isStreaming, streamStarted, previewMeanwhile, streamUrl]);
 
   // The current stream did not work: move on to the next way of playing the original.
   const streamFailed = useCallback((why: string) => {
@@ -287,6 +304,8 @@ export const HighQualityVideoPlayer: React.FC<HighQualityVideoPlayerProps> = ({
     setCurrentTime(0);
     setDuration(0);
     setVideoSize(null);
+    setPreviewMeanwhile(false);
+    setPreviewDismissed(false);
     if (mode === 'original') {
       setFullReady(Boolean(originalUrl)); // already downloaded: play it straight away
       setOriginalError('');
@@ -336,7 +355,7 @@ export const HighQualityVideoPlayer: React.FC<HighQualityVideoPlayerProps> = ({
   };
 
   // Keyboard: Left/Right arrows jump 5 s, Space plays/pauses. Ignored while typing in a field.
-  const hasNativeVideo = isNative && Boolean(nativeSrc);
+  const hasNativeVideo = isNative && Boolean(nativeSrc) && !showPreviewOverStream;
   useEffect(() => {
     if (!hasNativeVideo) return;
     const onKey = (e: KeyboardEvent) => {
@@ -401,6 +420,47 @@ export const HighQualityVideoPlayer: React.FC<HighQualityVideoPlayerProps> = ({
   const directDriveDownloadUrl = fileId
     ? `https://drive.google.com/uc?export=download&id=${fileId}`
     : driveLink || '';
+
+  // Corner box over the Drive preview: how far full quality has got, then a button to switch.
+  const fullQualityChip = (ready: boolean, progress: { loaded: number; total: number } | null, onPlay: () => void) => (
+    <div
+      id="hq-player-loading"
+      className="absolute bottom-3 right-3 z-20 bg-slate-950/90 backdrop-blur-md border border-slate-700 rounded-xl px-3 py-2 w-64 space-y-1.5 shadow-xl"
+    >
+      {ready ? (
+        <button
+          id="hq-player-play-full"
+          onClick={onPlay}
+          className="w-full px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+        >
+          <Sparkles className="w-3 h-3 text-amber-300" />
+          Full quality ready: play it
+        </button>
+      ) : (
+        <>
+          <div className="flex items-center justify-between text-[11px] text-slate-300">
+            <span className="flex items-center gap-1.5 font-semibold">
+              <Loader2 className="w-3 h-3 text-emerald-400 animate-spin" />
+              Full quality loading
+            </span>
+            {progress && (
+              <span className="font-mono text-slate-400">
+                {progress.total ? `${Math.round(progress.loaded / 1048576)} / ${Math.round(progress.total / 1048576)} MB` : '…'}
+              </span>
+            )}
+          </div>
+          {progress && (
+            <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-emerald-500 transition-all"
+                style={{ width: `${progress.total ? Math.round((progress.loaded / progress.total) * 100) : 0}%` }}
+              />
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
 
   return (
     <div
@@ -500,7 +560,18 @@ export const HighQualityVideoPlayer: React.FC<HighQualityVideoPlayerProps> = ({
         >
           {isNative && nativeSrc ? (
             <>
-            {isStreaming && !streamStarted && (
+            {showPreviewOverStream && (
+              <div className="absolute inset-0 z-10 bg-black" id="hq-player-preview-while-loading">
+                <iframe
+                  src={`https://drive.google.com/file/d/${fileId}/preview`}
+                  allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                  className="w-full h-full border-0 bg-black min-h-[260px]"
+                  title={`Video Stream - Order ${orderId}`}
+                />
+                {fullQualityChip(streamStarted, null, () => setPreviewDismissed(true))}
+              </div>
+            )}
+            {isStreaming && !streamStarted && !showPreviewOverStream && (
               <div id="hq-player-stream-loading" className="absolute inset-0 flex flex-col items-center justify-center gap-2 pointer-events-none z-10">
                 <Loader2 className="w-8 h-8 text-emerald-400 animate-spin" />
                 <span className="text-xs font-semibold text-white">
@@ -540,41 +611,7 @@ export const HighQualityVideoPlayer: React.FC<HighQualityVideoPlayerProps> = ({
                 className="w-full h-full border-0 bg-black min-h-[260px]"
                 title={`Video Stream - Order ${orderId}`}
               />
-              <div
-                id="hq-player-loading"
-                className="absolute bottom-3 right-3 z-20 bg-slate-950/90 backdrop-blur-md border border-slate-700 rounded-xl px-3 py-2 w-64 space-y-1.5 shadow-xl"
-              >
-                {originalUrl ? (
-                  <button
-                    id="hq-player-play-full"
-                    onClick={() => setFullReady(true)}
-                    className="w-full px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Sparkles className="w-3 h-3 text-amber-300" />
-                    Full quality ready: play it
-                  </button>
-                ) : (
-                  <>
-                    <div className="flex items-center justify-between text-[11px] text-slate-300">
-                      <span className="flex items-center gap-1.5 font-semibold">
-                        <Loader2 className="w-3 h-3 text-emerald-400 animate-spin" />
-                        Full quality loading
-                      </span>
-                      <span className="font-mono text-slate-400">
-                        {originalProgress.total
-                          ? `${Math.round(originalProgress.loaded / 1048576)} / ${Math.round(originalProgress.total / 1048576)} MB`
-                          : '…'}
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-emerald-500 transition-all"
-                        style={{ width: `${originalProgress.total ? Math.round((originalProgress.loaded / originalProgress.total) * 100) : 0}%` }}
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
+              {fullQualityChip(Boolean(originalUrl), originalProgress, () => setFullReady(true))}
             </div>
           ) : playerMode === 'original' && fileId ? (
             <div className="p-8 text-center space-y-3 w-full max-w-md" id="hq-player-loading">
@@ -643,7 +680,7 @@ export const HighQualityVideoPlayer: React.FC<HighQualityVideoPlayerProps> = ({
           <div className="bg-slate-950/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-700/80 text-[11px] font-mono text-emerald-400 flex items-center gap-2 shadow-xl pointer-events-none">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
             <span className="font-bold">
-              {playerMode === 'drive_hd' || previewWhileLoading
+              {playerMode === 'drive_hd' || previewWhileLoading || showPreviewOverStream
                 ? 'Drive preview (re-encoded by Google)'
                 : `${playerMode === 'local_master' ? 'Station copy' : 'Original file'}${videoSize?.w ? ` · ${videoSize.w}×${videoSize.h}` : ''}`}
             </span>
@@ -670,7 +707,7 @@ export const HighQualityVideoPlayer: React.FC<HighQualityVideoPlayerProps> = ({
       {/* Playback & Action Toolbar */}
       <div className="bg-slate-900/95 backdrop-blur-md border-t border-slate-800 p-3 sm:p-4 space-y-3 shrink-0 z-20">
         {/* Local Master Video Timeline Scrubber */}
-        {isNative && nativeSrc && (
+        {hasNativeVideo && (
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
               <span className="text-emerald-400 font-bold">{formatTime(currentTime, true)}</span>
@@ -691,7 +728,7 @@ export const HighQualityVideoPlayer: React.FC<HighQualityVideoPlayerProps> = ({
         {/* Primary Action Row */}
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
           {/* Playback Controls (when local master is active) */}
-          {isNative && nativeSrc ? (
+          {hasNativeVideo ? (
             <div className="flex items-center gap-1.5">
               <button
                 onClick={handlePlayPause}
@@ -779,7 +816,7 @@ export const HighQualityVideoPlayer: React.FC<HighQualityVideoPlayerProps> = ({
             <div className="flex items-center gap-2">
               <span className="text-slate-400 text-xs flex items-center gap-1.5 font-medium">
                 <Film className="w-4 h-4 text-blue-400" />
-                <span>{playerMode === 'drive_hd' ? 'Google Drive preview' : 'Loading full quality…'}</span>
+                <span>{playerMode === 'drive_hd' || previewWhileLoading || showPreviewOverStream ? 'Google Drive preview' : 'Loading full quality…'}</span>
               </span>
             </div>
           )}
