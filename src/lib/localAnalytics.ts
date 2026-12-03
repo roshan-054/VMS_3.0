@@ -49,6 +49,12 @@ export async function getLocalWorkstationLogs(params: {
   limit?: number;
 } = {}): Promise<UploadLogItem[]> {
   const logMap = new Map<string, UploadLogItem>();
+  // Order manifests and pack-verification logs are not uploads. They only fill in an order that has
+  // no real upload row yet, and only once per order + type, so an offline view never shows one
+  // video as two or three rows.
+  const orderKey = (orderId: string, type?: string) =>
+    `${String(orderId || '').toLowerCase().replace(/[^a-z0-9]/g, '')}_${String(type || 'Forward').toLowerCase()}`;
+  const seenOrders = () => new Set(Array.from(logMap.values()).map((l) => orderKey(l.orderId, l.recordingType)));
 
   // 1. Load cached cloud logs
   try {
@@ -97,7 +103,10 @@ export async function getLocalWorkstationLogs(params: {
   // 3. Load from Order Manifests
   try {
     const manifests = getStoredManifests();
+    const known = seenOrders();
     manifests.forEach((m: OrderManifest) => {
+      const ok = orderKey(m.orderId, 'Forward');
+      if (known.has(ok)) return;
       const isPacked = m.status === 'Packed' || Boolean(m.packedAt);
       const isProgress = m.status === 'In Progress';
       const statusStr = isPacked ? 'Completed' : isProgress ? 'In Progress' : 'Pending';
@@ -106,13 +115,14 @@ export async function getLocalWorkstationLogs(params: {
       const key = driveId || `manifest_${m.orderId}_${m.id}`;
 
       if (!logMap.has(key)) {
+        known.add(ok);
         logMap.set(key, {
           timestamp,
           orderId: m.orderId,
           platform: m.platform || 'Amazon',
           packerEmail: m.packedByEmail || m.assignedPackerEmail || m.processedByEmail || 'packer@ops.local',
           fileName: `${m.orderId}_${m.platform || 'Amazon'}_Forward.mp4`,
-          fileSize: isPacked ? '18.5 MB' : '—',
+          fileSize: '—',
           uploadId: `manifest-${m.id || m.orderId}`,
           stage: isPacked ? 'Completed (Drive)' : isProgress ? 'Packing & Verifying' : 'Assigned in Manifest',
           progress: isPacked ? 100 : isProgress ? 50 : 0,
@@ -129,9 +139,13 @@ export async function getLocalWorkstationLogs(params: {
   // 4. Load from Pack Verification Logs
   try {
     const vLogs = getStoredVerificationLogs();
+    const known = seenOrders();
     vLogs.forEach((vl: PackVerificationLog) => {
       const key = `vlog_${vl.orderId}_${vl.timestamp}`;
+      const ok = orderKey(vl.orderId, 'Forward');
+      if (known.has(ok)) return;
       if (!logMap.has(key)) {
+        known.add(ok);
         logMap.set(key, {
           timestamp: vl.timestamp,
           orderId: vl.orderId,
