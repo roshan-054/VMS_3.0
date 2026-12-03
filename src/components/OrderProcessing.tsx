@@ -38,7 +38,8 @@ import {
   Calendar,
   Video,
   Wrench,
-  CheckCheck
+  CheckCheck,
+  PackageCheck
 } from 'lucide-react';
 import { PlatformType, User, OrderManifest, ManifestItem, GtinCatalogProduct, PackVerificationLog } from '../types';
 import {
@@ -2498,6 +2499,24 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                               )}
                             </span>
                           )}
+
+                          {/* Packed Date & Time Badge (only once the order is packed) */}
+                          {isPacked && m.packedAt && (
+                            <span
+                              className="inline-flex items-center gap-1.5 bg-emerald-50/90 text-emerald-900 border border-emerald-200/90 px-2.5 py-1 rounded-md font-medium shadow-2xs"
+                              title={`Packed${m.packedByName ? ` by ${m.packedByName}` : ''} on ${fmtDate(m.packedAt)} at ${fmtTime(m.packedAt)}`}
+                              data-testid="packed-at-badge"
+                            >
+                              <PackageCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <span className="text-emerald-700 font-bold">Packed:</span>
+                              <span className="inline-flex items-center gap-1 text-slate-600 text-[10px] font-mono bg-white px-1.5 py-0.5 rounded border border-emerald-200/80">
+                                <Calendar className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
+                                <span className="font-semibold text-slate-800">{fmtDate(m.packedAt)}</span>
+                                <span className="text-slate-300">•</span>
+                                <span>{fmtTime(m.packedAt)}</span>
+                              </span>
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -2622,6 +2641,18 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                               </span>
                             </span>
                           )}
+                        </div>
+                      )}
+
+                      {isPacked && m.packedAt && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-emerald-900 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md" data-testid="packed-at-badge-mobile">
+                          <span className="text-emerald-700 font-bold">Packed:</span>
+                          <span className="text-slate-600 text-[10px] font-mono flex items-center gap-1 bg-white px-1.5 py-0.5 rounded border border-emerald-100">
+                            <Calendar className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
+                            <span className="font-semibold text-slate-800">{fmtDate(m.packedAt)}</span>
+                            <span className="text-slate-300">•</span>
+                            <span>{fmtTime(m.packedAt)}</span>
+                          </span>
                         </div>
                       )}
                     </div>
