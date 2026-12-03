@@ -60,7 +60,7 @@ check('tag Offline -> Flask + Tiffin only', (await catalogSkus()) === 'FL-4,TF-5
 msg = await syncWith('UE', 'Active-online');
 check('tag Active-online -> exact matches, no "Inactive-online", no untagged, old tag dropped', (await catalogSkus()) === 'BTL-1L,LB-3,TF-5', `${await catalogSkus()} | ${msg}`);
 check('result says how many of the tab matched', /Synced 3 of 6 products/.test(msg), msg);
-check('screen count matches', (await page.getByText('GTIN Barcode Catalog (3)').count()) > 0, await page.getByRole('button', { name: /GTIN Barcode Catalog/ }).first().innerText());
+check('screen count matches', (await page.getByRole('button', { name: /GTIN Barcode Catalog\s*3\b/ }).count()) > 0, await page.getByRole('button', { name: /GTIN Barcode Catalog/ }).first().innerText());
 
 msg = await syncWith('UE', 'Actve-online');
 check('typo in tag is reported with the real tags, catalog kept', /Tags in this tab: .*Active-online/.test(msg) && (await catalogSkus()) === 'BTL-1L,LB-3,TF-5', msg);
