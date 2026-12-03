@@ -2434,7 +2434,6 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                             </div>
                             <div>
                               <span className="font-semibold text-emerald-700">{m.packedAt ? `${fmtDate(m.packedAt)}, ${fmtTime(m.packedAt)}` : '—'}</span>
-                              {m.packedByName && <span className="block text-[11px] text-slate-500 truncate">by {m.packedByName}</span>}
                             </div>
                           </div>
                         ) : (
