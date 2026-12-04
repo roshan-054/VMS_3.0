@@ -1411,11 +1411,49 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
     return Math.ceil(filteredManifests.length / itemsPerPage) || 1;
   }, [filteredManifests.length, itemsPerPage]);
 
+  // Order card grid: 1 column on phones, 2 from md (768px), 3 from 2xl (1536px).
+  const [cardColumnCount, setCardColumnCount] = useState<number>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return 1;
+    return window.matchMedia('(min-width: 1536px)').matches ? 3 : window.matchMedia('(min-width: 768px)').matches ? 2 : 1;
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const wide = window.matchMedia('(min-width: 1536px)');
+    const mid = window.matchMedia('(min-width: 768px)');
+    const update = () => setCardColumnCount(wide.matches ? 3 : mid.matches ? 2 : 1);
+    update();
+    wide.addEventListener('change', update);
+    mid.addEventListener('change', update);
+    return () => {
+      wide.removeEventListener('change', update);
+      mid.removeEventListener('change', update);
+    };
+  }, []);
+
   const paginatedManifests = useMemo(() => {
     if (itemsPerPage === 'ALL') return filteredManifests;
     const start = (currentPage - 1) * itemsPerPage;
     return filteredManifests.slice(start, start + itemsPerPage);
   }, [filteredManifests, currentPage, itemsPerPage]);
+
+  // Masonry packing: each card goes into the column that is currently shortest
+  // (by estimated height), so short one-product cards fill the gaps under tall
+  // ones. Cards are placed in list order, so the newest orders stay at the top.
+  const manifestCardColumns = useMemo(() => {
+    const cols: OrderManifest[][] = Array.from({ length: cardColumnCount }, () => []);
+    const heights = new Array(cardColumnCount).fill(0);
+    paginatedManifests.forEach((m) => {
+      let target = 0;
+      for (let i = 1; i < cardColumnCount; i++) {
+        if (heights[i] < heights[target] - 0.5) target = i;
+      }
+      cols[target].push(m);
+      // Rough card height in px: header, people/dates row, footer, product rows, note.
+      const noteHeight = m.notes ? 24 : 0;
+      heights[target] += 210 + Math.max(1, m.items.length) * 41 + noteHeight;
+    });
+    return cols;
+  }, [paginatedManifests, cardColumnCount]);
 
   // Statistics Summary (Accurately Scoped Per User & Date Filter)
   const stats = useMemo(() => {
@@ -2341,8 +2379,10 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3.5 items-start" data-testid="manifest-card-grid">
-              {paginatedManifests.map((m) => {
+              <div className="flex gap-3.5 items-start" data-testid="manifest-card-grid">
+              {manifestCardColumns.map((column, columnIndex) => (
+              <div key={columnIndex} className="flex-1 min-w-0 flex flex-col gap-3.5" data-testid="manifest-card-column">
+              {column.map((m) => {
                 const totalItemsCount = m.items.reduce((s, it) => s + it.quantity, 0);
                 const isPacked = m.status === 'Packed' || Boolean(m.packedAt);
 
@@ -2629,6 +2669,8 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                   </div>
                 );
               })}
+              </div>
+              ))}
             </div>
 
             {/* Pagination Controls Footer */}
