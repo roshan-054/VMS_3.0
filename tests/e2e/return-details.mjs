@@ -25,6 +25,8 @@ backend.rt.addSheet('ShopifyOrders', [
   [now, '#OD-5002', now, 'COD', 'Raj Mehta', '9111111111', 'raj@example.com', '400001', 'Mumbai', 'Delhivery', 'COD', 'AiSensy_COD_Confirmed, Bad Address'],
   [now, '#OD-5003', now, 'Prepaid', 'Anu Rao', '9222222222', 'anu@example.com', '560001', 'Bengaluru', 'Blue Dart', 'Prepaid', 'Source: Facebook'],
 ]);
+// All three orders were packed today (the rate base).
+['#OD-5001', '#OD-5002', '#OD-5003'].forEach((o, i) => backend.rt.sheets.get('OrderLog').appendRow([now, o, 'D2C', 'pat@test.local', 'FILE_FWD_' + i + '_12345', '', '1 MB', 'Completed', 'Forward', 'f' + i, 'video/mp4', 'READY']));
 // An earlier RTO for the same customer (so two RTOs make them suspicious).
 backend.rt.sheets.get('ReturnLog').appendRow([now, '#OD-5002', 'D2C', 'pat@test.local', 'FILE_RET_5002', '', '1 MB', 'Completed', 'Return', 'r0', 'video/mp4', 'READY']);
 backend.rt.addSheet('ReturnDetails', [
@@ -118,13 +120,14 @@ await sa.locator('#analytics-returns-tab').click();
 await sa.waitForSelector('#returns-suspicious-table', { timeout: 20000 });
 check('2 returns counted', (await sa.locator('#ret-total').innerText()).includes('2'), await sa.locator('#ret-total').innerText());
 check('RTO tile 2', /\b2\b/.test(await sa.locator('#ret-rto').innerText()));
-check('return rate uses orders', /of 3 orders/.test(await sa.locator('#ret-rate').innerText()), await sa.locator('#ret-rate').innerText());
+check('return rate uses orders packed', /66.7%/.test(await sa.locator("#ret-rate").innerText()) && /of 3 orders packed/.test(await sa.locator('#ret-rate').innerText()), await sa.locator('#ret-rate').innerText());
 const sus = await sa.locator('#returns-suspicious-table').innerText();
 check('Raj flagged suspicious', /Raj Mehta/.test(sus) && /RTO/.test(sus), sus.replace(/\s+/g, ' '));
 check('Raj in repeat customers', /Raj Mehta/.test(await sa.locator('#returns-repeat-table').innerText()));
 const pins = await sa.locator('#returns-pincode-table').innerText();
 check('pincode 400001 with 100% return rate', /400001/.test(pins) && /100%/.test(pins), pins.replace(/\s+/g, ' '));
 check('partner table has Shiprocket and Delhivery', /Shiprocket/.test(await sa.locator('#returns-partner-table').innerText()) && /Delhivery/.test(await sa.locator('#returns-partner-table').innerText()));
+check('how-counted note in DD-MMM-YY', /Counted for \d{2}-[A-Z][a-z]{2}-\d{2} to/.test(await sa.locator('#returns-how-counted').innerText()), await sa.locator('#returns-how-counted').innerText());
 const tags = await sa.locator('#returns-tag-table').innerText();
 check('tag table: AiSensy (all) 2 orders 2 returns', /AiSensy \(all\)\s+2\s+\d+\s+2\s+2/.test(tags), tags.replace(/\s+/g, ' '));
 check('payment table has COD and Prepaid', /COD/.test(await sa.locator('#returns-payment-table').innerText()) && /Prepaid/.test(await sa.locator('#returns-payment-table').innerText()));

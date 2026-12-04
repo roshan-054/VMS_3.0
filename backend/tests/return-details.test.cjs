@@ -130,6 +130,8 @@ test('return analytics: rates by partner and pincode, repeat and suspicious cust
   // One-off with one customer return.
   orders.push([now, '#OD-3201', now, 'Kiran', '9333333333', '', '560001', 'Bengaluru', 'Blue Dart']);
   rt.addSheet('ShopifyOrders', orders);
+  // Every order was packed today (the rate base).
+  orders.slice(1).forEach((o) => rt.sheets.get('OrderLog').rows.push(forwardRow(o[1])));
 
   const save = (oid, extra) => {
     const r = rt.call('saveReturnDetails', { token: pat, orderId: oid, platform: 'D2C', ...extra });
@@ -148,8 +150,9 @@ test('return analytics: rates by partner and pincode, repeat and suspicious cust
   assert.equal(a.totals.rto, 2);
   assert.equal(a.totals.customerReturns, 2);
   assert.equal(a.totals.notReceivedClaims, 1);
-  assert.equal(a.rateBase, 'orders');
-  assert.equal(a.returnRate, 50); // 4 of 8 orders
+  assert.equal(a.rateBase, 'packed');
+  assert.equal(a.totals.ordersInData, 8);
+  assert.equal(a.returnRate, 50); // 4 of 8 packed orders
 
   const dl = a.byPartner.find((x) => x.name === 'Delhivery');
   assert.equal(dl.orders, 4);
@@ -236,4 +239,68 @@ test('return analytics by Shopify tag and payment mode, with a tag filter', () =
   const g = rt.call('getReturnAnalytics', { token: sue, fromDate: today(), toDate: today(), tag: 'Source: Facebook' });
   assert.equal(g.totals.returns, 1);
   assert.equal(g.recent[0].orderId, '#OD-4');
+});
+
+test('return analytics counts match the video rows (mismatch fixes)', () => {
+  const rt = createRuntime({ users: users() });
+  const pat = login(rt, 'pat@example.com');
+  const sue = login(rt, 'sue@example.com');
+  const now = new Date();
+  const ago = new Date(now.getTime() - 3 * 86400000);
+  const dayStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const local = dayStr(now), localAgo = dayStr(ago);
+  const rows = [['Synced At', 'Order ID', 'Order Date', 'Order Status', 'Customer Name', 'Customer Phone', 'Shipping Pincode', 'Courier']];
+  rows.push([now, '#OD-1', now, 'Open', 'Meena', '9555555555', '110001', 'Delhivery']);
+  rows.push([now, '#OD-2', now, 'Open', 'Meena', '9555555555', '110001', 'Delhivery']);
+  rows.push([now, '#OD-3', now, 'Cancelled', 'Tara', '9666666666', '110001', '']);
+  rt.addSheet('ShopifyOrders', rows);
+  const log = (name) => rt.sheets.get(name).rows;
+
+  // Packed today: two D2C orders and one Amazon order.
+  log('OrderLog').push(forwardRow('#OD-1'));
+  log('OrderLog').push(forwardRow('#OD-2'));
+  log('OrderLog').push(forwardRow('408-1111111-2222222', 'Amazon'));
+  // #OD-1 came back today and was recorded twice (two return videos): one return.
+  log('ReturnLog').push(returnRow('#OD-1'));
+  const again = returnRow('#OD-1'); again[4] = 'SECONDVIDEO12345'; log('ReturnLog').push(again);
+  rt.call('saveReturnDetails', { token: pat, orderId: '#OD-1', platform: 'D2C', returnType: 'RTO', condition: 'Opened / used' });
+  // An Amazon return (no Shopify data) still counts in the total.
+  log('ReturnLog').push(returnRow('408-1111111-2222222', 'Amazon'));
+  // A return row an older version left in OrderLog is a return, not a packed order.
+  const old = returnRow('#OD-9'); log('OrderLog').push(old);
+  // A finished upload not in ReturnLog yet.
+  log('UploadLog').push([now, '#OD-8', 'D2C', 'pat@example.com', '', '', '', '', '', 'UPLOADONLY12345', 'Completed', '', 'Return']);
+  // Returned 3 days ago, details edited today: belongs to 3 days ago, not today.
+  const late = returnRow('#OD-2'); late[0] = ago; log('ReturnLog').push(late);
+  rt.call('saveReturnDetails', { token: pat, orderId: '#OD-2', platform: 'D2C', returnType: 'Customer Return', condition: 'Missing items',
+    customerPhone: '9555555555', notReceivedClaim: true });
+
+  const a = rt.call('getReturnAnalytics', { token: sue, fromDate: local, toDate: local });
+  assert.equal(a.success, true, a.error);
+  const ids = a.recent.map((r) => r.orderId).sort();
+  assert.deepEqual(ids, ['#OD-1', '#OD-8', '#OD-9', '408-1111111-2222222']);
+  assert.equal(a.totals.returns, 4);
+  assert.equal(a.totals.returnVideos, 5, 'two videos of #OD-1 counted once as a return');
+  assert.equal(a.totals.forwardPacked, 3, 'all platforms, not the return row in OrderLog');
+  assert.equal(a.returnRate, 133.3); // 4 returns / 3 packed today
+  assert.equal(a.rateBase, 'packed');
+  assert.equal(a.totals.ordersInData, 3);
+  assert.equal(a.totals.badCondition, 0, 'Opened / used is not a bad condition');
+  const dl = a.byPartner.find((x) => x.name === 'Delhivery');
+  assert.equal(dl.orders, 2, 'packed today with Delhivery');
+
+  const b = rt.call('getReturnAnalytics', { token: sue, fromDate: localAgo, toDate: localAgo });
+  assert.deepEqual(b.recent.map((r) => r.orderId), ['#OD-2']);
+  assert.equal(b.totals.damaged, 1);
+  assert.equal(b.totals.badCondition, 1);
+  assert.equal(b.byPincode.find((x) => x.name === '110001').damaged, 1);
+  const meena = b.customers.find((c) => c.name === 'Meena');
+  assert.equal(meena.orders, 2, 'Shopify orders matched by the order\'s customer');
+  assert.equal(meena.damaged, 1);
+
+  // Amazon filter: no Shopify orders, Amazon packed and returned.
+  const am = rt.call('getReturnAnalytics', { token: sue, fromDate: local, toDate: local, platform: 'Amazon' });
+  assert.equal(am.totals.returns, 1);
+  assert.equal(am.totals.forwardPacked, 1);
+  assert.equal(am.totals.ordersInData, 0);
 });

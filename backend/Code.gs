@@ -8786,10 +8786,20 @@ function maskPhone_(ph) {
   return ph && ph.length >= 10 ? ph.slice(0, 2) + 'xxxxxx' + ph.slice(-2) : ph || '';
 }
 
+/** One rule for "bad condition" everywhere on the Returns & RTO page (tiles, tables, customers). */
+const BAD_RETURN_CONDITION_RE_ = /damag|missing|wrong|empty/i;
+function badReturnCondition_(c) { return BAD_RETURN_CONDITION_RE_.test(String(c || '')); }
+
 /**
- * Return & RTO analytics for a date range (by return date; order counts by order date).
- * Rates use the order data when it has the field (pincode, courier, customer); otherwise
- * the forward videos recorded in the same range are the denominator for the overall rate.
+ * Return & RTO analytics for a date range. Everything is counted by what happened in the range,
+ * using the same local-day boundaries and the same video rows as the Overview tab:
+ * - Returns = orders with a Return video recorded in the range (several videos of one order count
+ *   once; returnVideos says how many videos that was). A return whose details were saved but has
+ *   no Return video at all also counts, on the day the details were saved.
+ * - Rates = returns in the range / orders packed (Forward video) in the range, for the total and
+ *   for every group (logistics partner, pincode, tag, payment mode). Shopify orders placed in the
+ *   range are shown alongside, but they are not the rate base: they cover only Shopify (not every
+ *   platform), include cancelled orders, and only go back to when the Shopify sync was turned on.
  */
 function getReturnAnalytics_(p) {
   const user = session_(p.token);
@@ -8811,64 +8821,111 @@ function getReturnAnalytics_(p) {
       return tagF.slice(-1) === '*' ? x.indexOf(tagF.slice(0, -1)) === 0 : x === tagF;
     });
   };
+  const isReturnType = function(raw, def) {
+    const t = normalize_(String(raw || '').trim() || def);
+    return t === 'return' || t === 'inbound';
+  };
 
-  // Every Return video in range (ReturnLog), with its details if saved.
+  // Every Return video in range, with its details if saved.
   const returns = [];
   const seen = {};
   const addReturn = function(key, orderId, pf, ts, by) {
     if (!key || seen[key]) return;
-    if (platform && normalize_(pf) !== platform) return;
-    if (!tagOk(key)) return;
     seen[key] = true;
     const d = details[key] || {};
     const o = dir.byOrder[key] || {};
-    returns.push({
+    const r = {
       key: key, orderId: orderId, platform: pf, ts: ts, by: by,
       returnType: d.returnType || '', partner: d.partner || o.courier || '', condition: d.condition || '', notes: d.notes || '',
       claim: !!d.claim, pincode: d.pincode || o.pincode || '', name: d.name || o.name || '', phone: d.phone || o.phone || '',
       email: d.email || o.email || '', city: o.city || '', state: o.state || '', hasDetails: !!details[key]
-    });
+    };
+    // The customer is matched on the Shopify order when there is one, so their order history lines up.
+    r.custKey = (o.key ? customerKey_(o) : '') || customerKey_(r);
+    returns.push(r);
   };
-  try {
-    const sh = ss_().getSheetByName(CONFIG.RETURN_LOG_SHEET);
-    const v = sh ? sh.getDataRange().getValues() : [];
-    for (let i = 1; i < v.length; i++) {
-      const ts = rowDate_(v[i][0]);
-      if (isNaN(ts) || !inRange_(ts, from, to)) continue;
-      addReturn(normalizeOrderId_(v[i][1]), String(v[i][1] || '').trim(), String(v[i][2] || '').trim(), ts, String(v[i][3] || '').trim());
-    }
-  } catch (_) {}
-  // Details saved without a video row (yet) still count.
-  Object.keys(details).forEach(function(k) {
-    const d = details[k];
-    if (!isNaN(d.ts) && inRange_(d.ts, from, to)) addReturn(k, d.orderId, d.platform, d.ts, d.by);
-  });
 
-  // Forward videos packed in range (denominator when there is no order data).
-  let forwardCount = 0;
-  const packedAll = {}; // every order with a packing video (any date), for 'packed' per tag
-  try {
-    const sh = ss_().getSheetByName(CONFIG.ORDER_LOG_SHEET);
-    const v = sh ? sh.getDataRange().getValues() : [];
-    const fseen = {};
-    for (let i = 1; i < v.length; i++) {
-      const k0 = normalizeOrderId_(v[i][1]);
-      if (k0) packedAll[k0] = true;
-      const ts = rowDate_(v[i][0]);
-      if (isNaN(ts) || !inRange_(ts, from, to)) continue;
-      if (platform && normalize_(v[i][2]) !== platform) continue;
-      const k = k0;
-      if (!k || fseen[k] || !tagOk(k)) continue;
-      fseen[k] = true;
+  // OrderLog and ReturnLog, classified by each row's Recording Type (as the Overview tab does), so a
+  // return row left in OrderLog by an older version still counts as a return and not as packed.
+  let forwardCount = 0, returnVideos = 0;
+  const packedInRange = {};     // order key -> true: packed (Forward video) in range
+  const packedAll = {};         // every order with a packing video (any date)
+  const returnVideoAll = {};    // every order with a Return video (any date)
+  const seenFid = {}, seenOp = {};
+  const countRow = function(ts, oid, pf, by, fid, isRet) {
+    const k = normalizeOrderId_(oid);
+    const op = k + '|' + normalize_(pf) + '|' + (isRet ? 'r' : 'f');
+    const vidKey = fid && fid.length > 5 ? 'f:' + fid : 'o:' + op;
+    if (fid) seenFid[fid] = true;
+    seenOp[op] = true;
+    if (platform && normalize_(pf) !== platform) return;
+    if (isRet) {
+      const key = k || ('file:' + fid);
+      if (!tagOk(key)) return;
+      if (!seenOp['v' + vidKey]) { seenOp['v' + vidKey] = true; returnVideos++; }
+      addReturn(key, oid, pf, ts, by);
+    } else {
+      if (!k || packedInRange[k] || !tagOk(k)) return;
+      packedInRange[k] = true;
       forwardCount++;
     }
+  };
+  [{ name: CONFIG.ORDER_LOG_SHEET, def: 'Forward' }, { name: CONFIG.RETURN_LOG_SHEET, def: 'Return' }].forEach(function(t) {
+    try {
+      const sh = ss_().getSheetByName(t.name);
+      const v = sh ? sh.getDataRange().getValues() : [];
+      for (let i = 1; i < v.length; i++) {
+        const oid = String(v[i][1] || '').trim(), fid = String(v[i][4] || '').trim();
+        if (!oid && !fid) continue;
+        const isRet = isReturnType(v[i][8], t.def);
+        const k = normalizeOrderId_(oid);
+        if (k) (isRet ? returnVideoAll : packedAll)[k] = true;
+        // Any date: an upload whose log row is just outside the range is still the same video.
+        if (fid) seenFid[fid] = true;
+        seenOp[k + '|' + normalize_(v[i][2]) + '|' + (isRet ? 'r' : 'f')] = true;
+        const ts = rowDate_(v[i][0]);
+        if (isNaN(ts) || !inRange_(ts, from, to)) continue;
+        countRow(ts, oid, String(v[i][2] || '').trim(), String(v[i][3] || '').trim(), fid, isRet);
+      }
+    } catch (_) {}
+  });
+  // Finished uploads not written to OrderLog / ReturnLog yet (the Overview tab counts them too).
+  try {
+    const sh = ss_().getSheetByName(CONFIG.UPLOAD_LOG_SHEET);
+    const v = sh ? sh.getDataRange().getValues() : [];
+    for (let i = 1; i < v.length; i++) {
+      if (String(v[i][10] || '').trim() !== 'Completed') continue;
+      const oid = String(v[i][1] || '').trim(), pf = String(v[i][2] || '').trim(), fid = String(v[i][9] || '').trim();
+      if (!oid && !fid) continue;
+      const isRet = isReturnType(v[i][12], 'Forward');
+      const k = normalizeOrderId_(oid);
+      if (fid && seenFid[fid]) continue;
+      if (seenOp[k + '|' + normalize_(pf) + '|' + (isRet ? 'r' : 'f')]) continue;
+      if (k) (isRet ? returnVideoAll : packedAll)[k] = true;
+      const ts = rowDate_(v[i][0]);
+      if (isNaN(ts) || !inRange_(ts, from, to)) continue;
+      countRow(ts, oid, pf, String(v[i][3] || '').trim(), fid, isRet);
+    }
   } catch (_) {}
+  // Details saved for an order that has no Return video at all still count, on the day they were saved.
+  // (Details edited later for a return recorded earlier do not move that return into today.)
+  Object.keys(details).forEach(function(k) {
+    const d = details[k];
+    if (returnVideoAll[k] || seen[k]) return;
+    if (isNaN(d.ts) || !inRange_(d.ts, from, to)) return;
+    if (platform && normalize_(d.platform) !== platform) return;
+    if (!tagOk(k)) return;
+    addReturn(k, d.orderId, d.platform, d.ts, d.by);
+  });
 
-  // Orders in range from the order data (by order date).
-  const ordersInRange = dir.list.filter(function(o) { return !isNaN(o.date) && o.date >= from && o.date <= to && tagOk(o.key); });
+  // Shopify orders placed in range (by order date): shown for reference, not the rate base.
+  const shopifyPlatformOk = !platform || platform === 'd2c' || platform === 'shopify';
+  const ordersInRange = shopifyPlatformOk
+    ? dir.list.filter(function(o) { return !isNaN(o.date) && o.date >= from && o.date <= to && tagOk(o.key); })
+    : [];
 
-  const totals = { returns: returns.length, rto: 0, customerReturns: 0, untyped: 0, notReceivedClaims: 0, damaged: 0,
-    withDetails: 0, forwardPacked: forwardCount, ordersInData: ordersInRange.length };
+  const totals = { returns: returns.length, returnVideos: returnVideos, rto: 0, customerReturns: 0, untyped: 0, notReceivedClaims: 0,
+    damaged: 0, badCondition: 0, withDetails: 0, forwardPacked: forwardCount, ordersInData: ordersInRange.length };
   const bump = function(map, k, fn) { if (!map[k]) map[k] = fn(); return map[k]; };
   const byPartner = {}, byPin = {}, byCondition = {}, customers = {};
   const newGroup = function() { return { returns: 0, rto: 0, customerReturns: 0, claims: 0, damaged: 0, orders: 0 }; };
@@ -8877,8 +8934,8 @@ function getReturnAnalytics_(p) {
     else if (r.returnType === 'Customer Return') totals.customerReturns++;
     else totals.untyped++;
     if (r.claim) totals.notReceivedClaims++;
-    const bad = /damag|missing|wrong|empty|used|opened/i.test(r.condition);
-    if (/damag/i.test(r.condition)) totals.damaged++;
+    const bad = badReturnCondition_(r.condition);
+    if (bad) { totals.damaged++; totals.badCondition++; }
     if (r.hasDetails) totals.withDetails++;
     const groups = [bump(byPartner, r.partner || 'Not recorded', newGroup), bump(byPin, r.pincode || 'Not recorded', newGroup)];
     groups.forEach(function(g) {
@@ -8892,53 +8949,62 @@ function getReturnAnalytics_(p) {
     const c = bump(byCondition, r.condition || 'Not recorded', function() { return { count: 0 }; });
     c.count++;
   });
-  ordersInRange.forEach(function(o) {
+  // Rate base per partner / pincode: orders packed in range, grouped by the Shopify order's courier / pincode.
+  Object.keys(packedInRange).forEach(function(k) {
+    const o = dir.byOrder[k];
+    if (!o) return;
     if (dir.hasPincode && o.pincode) { const g = bump(byPin, o.pincode, newGroup); g.orders++; g.city = g.city || o.city; }
     if (dir.hasCourier && o.courier) bump(byPartner, o.courier, newGroup).orders++;
   });
 
   // Customers: everyone with a return in range, plus all their orders in the order data.
-  const custOf = function(k, r) {
+  const custOf = function(k) {
     return bump(customers, k, function() {
-      return { key: k, name: '', phone: '', email: '', pincode: '', city: '', orders: 0, orderIds: [], returns: 0, rto: 0,
+      return { key: k, name: '', phone: '', email: '', pincode: '', city: '', orderKeys: {}, orderIds: [], returns: 0, rto: 0,
         customerReturns: 0, claims: 0, damaged: 0, lastReturn: null, returnOrders: [] };
     });
   };
+  const addOrder = function(c, key, orderId) {
+    if (!key || c.orderKeys[key]) return;
+    c.orderKeys[key] = true;
+    if (c.orderIds.length < 50) c.orderIds.push(orderId);
+  };
   returns.forEach(function(r) {
-    const k = customerKey_(r);
+    const k = r.custKey;
     if (!k) return;
-    const c = custOf(k, r);
+    const c = custOf(k);
     c.name = c.name || r.name; c.phone = c.phone || r.phone; c.email = c.email || r.email; c.pincode = c.pincode || r.pincode; c.city = c.city || r.city;
     c.returns++;
     if (r.returnType === 'RTO') c.rto++;
     if (r.returnType === 'Customer Return') c.customerReturns++;
     if (r.claim) c.claims++;
-    if (/damag|missing|wrong|empty/i.test(r.condition)) c.damaged++;
+    if (badReturnCondition_(r.condition)) c.damaged++;
     if (!c.lastReturn || r.ts > c.lastReturn) c.lastReturn = r.ts;
+    addOrder(c, r.key, r.orderId); // a returned order is always one of their orders
     c.returnOrders.push({ orderId: r.orderId, date: r.ts.toISOString(), type: r.returnType, partner: r.partner, condition: r.condition, claim: r.claim });
   });
-  // Order counts per customer: all orders in the data (history matters for repeat / suspicious).
+  // Order counts per customer: all their orders in the data (history matters for repeat / suspicious).
   if (dir.hasCustomer) {
     dir.list.forEach(function(o) {
       const k = customerKey_(o);
-      if (!k) return;
-      const c = customers[k];
-      if (c) { c.orders++; if (c.orderIds.length < 50) c.orderIds.push(o.orderId); }
+      const c = k ? customers[k] : null;
+      if (c) addOrder(c, o.key, o.orderId);
     });
   }
   const custList = Object.keys(customers).map(function(k) {
     const c = customers[k];
+    const orders = Object.keys(c.orderKeys).length || c.returns;
     const flags = c.rto + c.claims;
     const reasons = [];
     if (c.rto >= 2) reasons.push(c.rto + ' RTOs');
     if (c.claims >= 1) reasons.push(c.claims + (c.claims === 1 ? ' not-received claim' : ' not-received claims'));
     if (c.damaged >= 2) reasons.push(c.damaged + ' bad-condition returns');
-    if (c.orders >= 2 && c.returns / c.orders >= 0.5) reasons.push(Math.round(100 * c.returns / c.orders) + '% of orders returned');
-    const suspicious = flags >= minFlags || (c.orders >= 2 && (c.rto + c.claims) / c.orders >= 0.5 && flags >= 1) || c.damaged >= minFlags;
+    if (orders >= 2 && c.returns / orders >= 0.5) reasons.push(Math.round(100 * c.returns / orders) + '% of orders returned');
+    const suspicious = flags >= minFlags || (orders >= 2 && flags / orders >= 0.5 && flags >= 1) || c.damaged >= minFlags;
     return {
       name: c.name, phone: maskPhone_(c.phone), phoneFull: isAdminRole_(user.role) ? c.phone : '', email: c.email, pincode: c.pincode,
-      city: c.city, orders: c.orders || c.returns, returns: c.returns, rto: c.rto, customerReturns: c.customerReturns, claims: c.claims,
-      damaged: c.damaged, returnRate: c.orders ? Math.round(1000 * c.returns / c.orders) / 10 : null,
+      city: c.city, orders: orders, returns: c.returns, rto: c.rto, customerReturns: c.customerReturns, claims: c.claims,
+      damaged: c.damaged, returnRate: orders ? Math.round(1000 * c.returns / orders) / 10 : null,
       lastReturn: c.lastReturn ? c.lastReturn.toISOString() : '', suspicious: suspicious, reasons: reasons,
       score: c.rto * 2 + c.claims * 3 + c.damaged, returnOrders: c.returnOrders.slice(-20)
     };
@@ -8980,7 +9046,7 @@ function getReturnAnalytics_(p) {
     }).filter(function(g) { return g.returns > 0 || g.orders > 0; })
       .sort(function(a, b) { return b.returns - a.returns || (b.orders || 0) - (a.orders || 0); });
   };
-  // Shopify tags and payment mode: orders in range, how many were packed, and how many came back.
+  // Shopify tags and payment mode: orders placed in range, orders packed in range, returns in range.
   // A tag like AiSensy_COD_Confirmed also counts under "AiSensy (all)".
   const byTag = {}, byPay = {}, allTags = {};
   const tagGroup = function() { return { orders: 0, packed: 0, returns: 0, rto: 0, customerReturns: 0, claims: 0 }; };
@@ -8996,19 +9062,21 @@ function getReturnAnalytics_(p) {
   };
   dir.list.forEach(function(o) { tagNames(o).forEach(function(t) { if (t !== 'No tag') allTags[t] = true; }); });
   if (dir.hasTags || dir.hasPayMode) {
-    ordersInRange.forEach(function(o) {
+    const groupsOf = function(o) {
       const groups = [];
       if (dir.hasTags) tagNames(o).forEach(function(t) { groups.push(bump(byTag, t, tagGroup)); });
       if (dir.hasPayMode) groups.push(bump(byPay, o.payMode || 'Not set', tagGroup));
-      groups.forEach(function(g) { g.orders++; if (packedAll[o.key]) g.packed++; });
+      return groups;
+    };
+    ordersInRange.forEach(function(o) { groupsOf(o).forEach(function(g) { g.orders++; }); });
+    Object.keys(packedInRange).forEach(function(k) {
+      const o = dir.byOrder[k];
+      if (o) groupsOf(o).forEach(function(g) { g.packed++; });
     });
     returns.forEach(function(r) {
       const o = dir.byOrder[r.key];
       if (!o) return;
-      const groups = [];
-      if (dir.hasTags) tagNames(o).forEach(function(t) { groups.push(bump(byTag, t, tagGroup)); });
-      if (dir.hasPayMode) groups.push(bump(byPay, o.payMode || 'Not set', tagGroup));
-      groups.forEach(function(g) {
+      groupsOf(o).forEach(function(g) {
         g.returns++;
         if (r.returnType === 'RTO') g.rto++;
         if (r.returnType === 'Customer Return') g.customerReturns++;
@@ -9020,14 +9088,13 @@ function getReturnAnalytics_(p) {
     return Object.keys(map).map(function(k) {
       const g = map[k];
       return { name: k, orders: g.orders, packed: g.packed, returns: g.returns, rto: g.rto, customerReturns: g.customerReturns,
-        claims: g.claims, returnRate: rate(g.returns, g.packed || g.orders), rtoRate: rate(g.rto, g.packed || g.orders) };
+        claims: g.claims, returnRate: rate(g.returns, g.packed), rtoRate: rate(g.rto, g.packed) };
     }).sort(function(a, b) {
       const rank = function(x) { return /\(all\)$/.test(x.name) ? 0 : x.name === 'No tag' || x.name === 'Not set' ? 2 : 1; };
       return rank(a) - rank(b) || b.orders - a.orders || b.returns - a.returns;
     });
   };
 
-  const denom = ordersInRange.length || forwardCount;
   return {
     success: true, fromDate: p.fromDate, toDate: p.toDate,
     orderData: { available: dir.available, hasCustomer: dir.hasCustomer, hasPincode: dir.hasPincode, hasCourier: dir.hasCourier,
@@ -9035,7 +9102,7 @@ function getReturnAnalytics_(p) {
     tag: String(p.tag || '').trim(), tags: Object.keys(allTags).sort(),
     byTag: tagList(byTag).slice(0, 200), byPayment: tagList(byPay),
     totals: totals,
-    returnRate: rate(totals.returns, denom), rtoRate: rate(totals.rto, denom), rateBase: ordersInRange.length ? 'orders' : 'packed',
+    returnRate: rate(totals.returns, forwardCount), rtoRate: rate(totals.rto, forwardCount), rateBase: 'packed',
     byPartner: groupList(byPartner, dir.hasCourier).slice(0, 100),
     byPincode: groupList(byPin, dir.hasPincode).slice(0, 300),
     byCondition: Object.keys(byCondition).map(function(k) { return { name: k, count: byCondition[k].count }; })
@@ -9043,7 +9110,7 @@ function getReturnAnalytics_(p) {
     customers: custList.slice(0, 500),
     suspicious: custList.filter(function(c) { return c.suspicious; }).slice(0, 200),
     repeatCustomers: repeat.slice(0, 300),
-    recent: returns.sort(function(a, b) { return b.ts - a.ts; }).slice(0, 300).map(function(r) {
+    recent: returns.sort(function(a, b) { return b.ts - a.ts; }).slice(0, 5000).map(function(r) {
       return { orderId: r.orderId, platform: r.platform, date: r.ts.toISOString(), returnType: r.returnType, partner: r.partner,
         condition: r.condition, notes: r.notes, claim: r.claim, pincode: r.pincode, name: r.name, phone: maskPhone_(r.phone) };
     })
