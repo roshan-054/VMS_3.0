@@ -69,7 +69,7 @@ export interface ReturnAnalyticsData {
   tags?: string[];
   byTag?: TagGroup[];
   byPayment?: TagGroup[];
-  totals: { returns: number; rto: number; customerReturns: number; untyped: number; notReceivedClaims: number; damaged: number; withDetails: number; forwardPacked: number; ordersInData: number };
+  totals: { returns: number; returnVideos?: number; rto: number; customerReturns: number; untyped: number; notReceivedClaims: number; damaged: number; badCondition?: number; withDetails: number; forwardPacked: number; ordersInData: number };
   returnRate: number | null;
   rtoRate: number | null;
   rateBase: 'orders' | 'packed';
@@ -178,9 +178,11 @@ export const ReturnsAnalytics: React.FC<Props> = ({ fromDate, toDate, platform, 
       }));
       add('Summary', [{
         From: fmtDate(fromDate), To: fmtDate(toDate), 'Order Tag': tagFilter || 'All orders', Returns: data.totals.returns, RTO: data.totals.rto, 'Customer Returns': data.totals.customerReturns,
-        'Not Received Claims': data.totals.notReceivedClaims, Damaged: data.totals.damaged,
+        'Return Videos': data.totals.returnVideos ?? '', 'Not Received Claims': data.totals.notReceivedClaims,
+        'Bad Condition': data.totals.badCondition ?? data.totals.damaged,
         'Return Rate %': data.returnRate ?? '', 'RTO Rate %': data.rtoRate ?? '',
-        'Rate Based On': data.rateBase === 'orders' ? `${data.totals.ordersInData} orders in order data` : `${data.totals.forwardPacked} packed videos`,
+        'Rate Based On': data.rateBase === 'orders' ? `${data.totals.ordersInData} orders in order data` : `${data.totals.forwardPacked} orders packed`,
+        'Shopify Orders Placed': data.totals.ordersInData,
       }]);
       add('By Logistics Partner', groupRows(data.byPartner, 'Logistics Partner'));
       add('By Pincode', groupRows(data.byPincode, 'Pincode'));
@@ -218,7 +220,10 @@ export const ReturnsAnalytics: React.FC<Props> = ({ fromDate, toDate, platform, 
 
   const t = data.totals;
   const od = data.orderData;
-  const rateSub = data.rateBase === 'orders' ? `of ${t.ordersInData} orders` : `of ${t.forwardPacked} packed videos`;
+  const rateSub = data.rateBase === 'orders' ? `of ${t.ordersInData} orders` : `of ${t.forwardPacked} orders packed`;
+  const videosSub = t.returnVideos !== undefined && t.returnVideos !== t.returns ? `from ${t.returnVideos} return videos` : '';
+  const returnsSub = [t.untyped ? `${t.untyped} without type` : '', videosSub].filter(Boolean).join(' · ');
+  const RECENT_ON_SCREEN = 300;
   const showOrders = (g: Group[]) => g.some((x) => x.orders !== null);
 
   const groupTable = (id: string, list: Group[], label: string, withCity = false) => (
@@ -233,7 +238,7 @@ export const ReturnsAnalytics: React.FC<Props> = ({ fromDate, toDate, platform, 
             <th className={`${th} text-right`}>RTO</th>
             <th className={`${th} text-right`}>Customer returns</th>
             <th className={`${th} text-right`}>Not received</th>
-            <th className={`${th} text-right`}>Bad condition</th>
+            <th className={`${th} text-right`} title="Damaged, missing items, wrong item or empty box">Bad condition</th>
             {showOrders(list) ? <th className={`${th} text-right`}>Return rate</th> : <th className={`${th} text-right`}>Share of returns</th>}
             {showOrders(list) && <th className={`${th} text-right`}>RTO rate</th>}
           </tr>
@@ -382,7 +387,7 @@ export const ReturnsAnalytics: React.FC<Props> = ({ fromDate, toDate, platform, 
           <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
           <span>
             {!od.available
-              ? 'Shopify order data is not connected yet, so rates use the packed videos in this range and customers come from what was typed on each return.'
+              ? 'Shopify order data is not connected yet, so customers come from what was typed on each return.'
               : 'The Shopify order data has no customer or pincode columns yet, so return rate per pincode and repeat buyers use only the returns.'}
             {' '}Once orders carry customer, phone, email and pincode, this page shows true return rates per pincode and courier and every repeat buyer.
           </span>
@@ -390,13 +395,18 @@ export const ReturnsAnalytics: React.FC<Props> = ({ fromDate, toDate, platform, 
       )}
 
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-        <Tile id="ret-total" label="Returns" value={t.returns} sub={t.untyped ? `${t.untyped} without type` : undefined} />
+        <Tile id="ret-total" label="Returns" value={t.returns} sub={returnsSub || undefined} />
         <Tile id="ret-rto" label="RTO (not delivered)" value={t.rto} tone="rose" />
         <Tile id="ret-customer" label="Customer returns" value={t.customerReturns} />
         <Tile id="ret-claims" label="Said not received" value={t.notReceivedClaims} tone="amber" />
         <Tile id="ret-rate" label="Return rate" value={pct(data.returnRate)} sub={rateSub} />
         <Tile id="ret-rto-rate" label="RTO rate" value={pct(data.rtoRate)} sub={rateSub} tone="rose" />
       </div>
+
+      <p id="returns-how-counted" className="text-[11px] text-slate-500">
+        Counted for {fmtDate(fromDate)} to {fmtDate(toDate)} (your local days, same as the Overview tab). Returns = orders with a Return video in this range; an order recorded twice counts once.
+        Rates = returns ÷ orders packed in this range{t.ordersInData ? ` (${t.ordersInData} Shopify orders were placed in this range)` : ''}.
+      </p>
 
       {tagFilter && (
         <div id="returns-tag-active" className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
@@ -407,7 +417,7 @@ export const ReturnsAnalytics: React.FC<Props> = ({ fromDate, toDate, platform, 
       {od.hasTags && (data.byTag || []).length > 0 && (
         <section className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
           <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2"><Tag className="w-4 h-4 text-blue-600" /> By order tag</h4>
-          <p className="text-[11px] text-slate-500">Shopify tags on orders placed in this range. Packed = a packing video exists. Return rate = returns ÷ packed. A tag like AiSensy_COD_Confirmed also counts under "AiSensy (all)".</p>
+          <p className="text-[11px] text-slate-500">Orders = Shopify orders placed in this range. Packed = orders packed in this range. Returns = returns in this range. Return rate = returns ÷ packed. A tag like AiSensy_COD_Confirmed also counts under "AiSensy (all)".</p>
           {tagTable('returns-tag-table', data.byTag || [], 'Tag')}
         </section>
       )}
@@ -465,7 +475,7 @@ export const ReturnsAnalytics: React.FC<Props> = ({ fromDate, toDate, platform, 
           </table>
         </section>
         <section className="lg:col-span-2 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-          <h4 className="text-sm font-bold text-slate-800">Returns in this range</h4>
+          <h4 className="text-sm font-bold text-slate-800">Returns in this range{data.recent.length > RECENT_ON_SCREEN ? ` (latest ${RECENT_ON_SCREEN} of ${data.recent.length}, all in Download Excel)` : ''}</h4>
           <div className="overflow-x-auto max-h-96 overflow-y-auto border border-slate-200 rounded-xl">
             <table id="returns-recent-table" className="min-w-full divide-y divide-slate-100">
               <thead className="bg-slate-50 sticky top-0">
@@ -476,7 +486,7 @@ export const ReturnsAnalytics: React.FC<Props> = ({ fromDate, toDate, platform, 
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {data.recent.length === 0 && <tr><td className={td} colSpan={8}>No returns in this range.</td></tr>}
-                {data.recent.map((r) => (
+                {data.recent.slice(0, RECENT_ON_SCREEN).map((r) => (
                   <tr key={r.orderId + r.date} className="hover:bg-slate-50">
                     <td className={td}>{fmtDate(r.date)}</td>
                     <td className={`${td} font-mono`}>{r.orderId}</td>
