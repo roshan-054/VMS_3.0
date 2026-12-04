@@ -101,7 +101,7 @@ await pk.locator('#return-details-save').click();
 check('short pincode refused', /6 digits/.test(await pk.locator('#return-details-error').innerText().catch(() => '')));
 await pk.context().close();
 
-// 4. Super Admin: report + analytics.
+// 4. Super Admin: report keeps return columns; Analytics has no Returns & RTO tab.
 backend.rt.sheets.get('ReturnLog').appendRow([new Date(), '#OD-5001', 'D2C', 'pat@test.local', 'FILE_RET_5001', '', '1 MB', 'Completed', 'Return', 'r1', 'video/mp4', 'READY']);
 const sa = await open(backend.ADMIN);
 await sa.getByRole('button', { name: /^Reports$/ }).first().click();
@@ -116,38 +116,9 @@ const line = csv.split('\n').find((l) => l.includes('#OD-5001')) || '';
 check('CSV row has return details', line.includes('"Shiprocket"') && line.includes('"RTO"') && line.includes('"400001"'), line);
 
 await sa.getByRole('button', { name: /^Analytics$/ }).first().click();
-await sa.locator('#analytics-returns-tab').click();
-await sa.waitForSelector('#returns-suspicious-table', { timeout: 20000 });
-check('2 returns counted', (await sa.locator('#ret-total').innerText()).includes('2'), await sa.locator('#ret-total').innerText());
-check('RTO tile 2', /\b2\b/.test(await sa.locator('#ret-rto').innerText()));
-check('return rate uses orders packed', /66.7%/.test(await sa.locator("#ret-rate").innerText()) && /of 3 orders packed/.test(await sa.locator('#ret-rate').innerText()), await sa.locator('#ret-rate').innerText());
-const sus = await sa.locator('#returns-suspicious-table').innerText();
-check('Raj flagged suspicious', /Raj Mehta/.test(sus) && /RTO/.test(sus), sus.replace(/\s+/g, ' '));
-check('Raj in repeat customers', /Raj Mehta/.test(await sa.locator('#returns-repeat-table').innerText()));
-const pins = await sa.locator('#returns-pincode-table').innerText();
-check('pincode 400001 with 100% return rate', /400001/.test(pins) && /100%/.test(pins), pins.replace(/\s+/g, ' '));
-check('partner table has Shiprocket and Delhivery', /Shiprocket/.test(await sa.locator('#returns-partner-table').innerText()) && /Delhivery/.test(await sa.locator('#returns-partner-table').innerText()));
-check('how-counted note in DD-MMM-YY', /Counted for \d{2}-[A-Z][a-z]{2}-\d{2} to/.test(await sa.locator('#returns-how-counted').innerText()), await sa.locator('#returns-how-counted').innerText());
-const tags = await sa.locator('#returns-tag-table').innerText();
-check('tag table: AiSensy (all) 2 orders 2 returns', /AiSensy \(all\)\s+2\s+\d+\s+2\s+2/.test(tags), tags.replace(/\s+/g, ' '));
-check('payment table has COD and Prepaid', /COD/.test(await sa.locator('#returns-payment-table').innerText()) && /Prepaid/.test(await sa.locator('#returns-payment-table').innerText()));
-await sa.screenshot({ path: `${SHOTS}/analytics-returns.png`, fullPage: true });
-await sa.selectOption('#returns-tag-filter', 'Source: Facebook');
-await sa.waitForSelector('#returns-tag-active');
-await sa.waitForFunction(() => /Returns\s*0/.test(document.querySelector('#ret-total')?.textContent || ''), null, { timeout: 10000 }).catch(() => undefined);
-check('Facebook filter: 0 returns', /Returns\s*0/.test(await sa.locator('#ret-total').innerText()), await sa.locator('#ret-total').innerText());
-await sa.selectOption('#returns-tag-filter', 'AiSensy (all)');
-await sa.waitForFunction(() => /Returns\s*2/.test(document.querySelector('#ret-total')?.textContent || ''), null, { timeout: 10000 }).catch(() => undefined);
-check('AiSensy filter: 2 returns of 2 orders', /Returns\s*2/.test(await sa.locator('#ret-total').innerText()) && /2 orders/.test(await sa.locator('#returns-tag-active').innerText()), await sa.locator('#returns-tag-active').innerText());
-await sa.screenshot({ path: `${SHOTS}/analytics-returns-aisensy.png`, fullPage: false });
-await sa.selectOption('#returns-tag-filter', '');
-const dl2 = sa.waitForEvent('download');
-await sa.locator('#returns-export').click();
-const xname = (await dl2).suggestedFilename();
-check('Excel download named with DD-MMM-YY', /^Returns_RTO_\d{2}-[A-Z][a-z]{2}-\d{2}_to_/.test(xname), xname);
-await sa.emulateMedia({ colorScheme: 'dark' });
-await sa.evaluate(() => document.documentElement.classList.add('dark'));
-await sa.screenshot({ path: `${SHOTS}/analytics-returns-dark.png`, fullPage: false });
+await sa.waitForTimeout(1500);
+check('Returns & RTO tab removed', (await sa.locator('#analytics-returns-tab').count()) === 0 && (await sa.getByText('Returns & RTO').count()) === 0);
+await sa.screenshot({ path: `${SHOTS}/analytics-no-returns-tab.png`, fullPage: false });
 
 check('no page errors', errors.length === 0, errors.join(' | '));
 await browser.close();
