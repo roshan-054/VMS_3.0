@@ -39,7 +39,9 @@ import {
   Video,
   Wrench,
   CheckCheck,
-  PackageCheck
+  PackageCheck,
+  Lock,
+  ChevronDown,
 } from 'lucide-react';
 import { PlatformType, User, OrderManifest, ManifestItem, GtinCatalogProduct, PackVerificationLog } from '../types';
 import {
@@ -1411,49 +1413,16 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
     return Math.ceil(filteredManifests.length / itemsPerPage) || 1;
   }, [filteredManifests.length, itemsPerPage]);
 
-  // Order card grid: 1 column on phones, 2 from md (768px), 3 from 2xl (1536px).
-  const [cardColumnCount, setCardColumnCount] = useState<number>(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return 1;
-    return window.matchMedia('(min-width: 1536px)').matches ? 3 : window.matchMedia('(min-width: 768px)').matches ? 2 : 1;
-  });
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const wide = window.matchMedia('(min-width: 1536px)');
-    const mid = window.matchMedia('(min-width: 768px)');
-    const update = () => setCardColumnCount(wide.matches ? 3 : mid.matches ? 2 : 1);
-    update();
-    wide.addEventListener('change', update);
-    mid.addEventListener('change', update);
-    return () => {
-      wide.removeEventListener('change', update);
-      mid.removeEventListener('change', update);
-    };
-  }, []);
-
   const paginatedManifests = useMemo(() => {
     if (itemsPerPage === 'ALL') return filteredManifests;
     const start = (currentPage - 1) * itemsPerPage;
     return filteredManifests.slice(start, start + itemsPerPage);
   }, [filteredManifests, currentPage, itemsPerPage]);
 
-  // Masonry packing: each card goes into the column that is currently shortest
-  // (by estimated height), so short one-product cards fill the gaps under tall
-  // ones. Cards are placed in list order, so the newest orders stay at the top.
-  const manifestCardColumns = useMemo(() => {
-    const cols: OrderManifest[][] = Array.from({ length: cardColumnCount }, () => []);
-    const heights = new Array(cardColumnCount).fill(0);
-    paginatedManifests.forEach((m) => {
-      let target = 0;
-      for (let i = 1; i < cardColumnCount; i++) {
-        if (heights[i] < heights[target] - 0.5) target = i;
-      }
-      cols[target].push(m);
-      // Rough card height in px: header, people/dates row, footer, product rows, note.
-      const noteHeight = m.notes ? 24 : 0;
-      heights[target] += 210 + Math.max(1, m.items.length) * 41 + noteHeight;
-    });
-    return cols;
-  }, [paginatedManifests, cardColumnCount]);
+  // Long product lists show this many items until "Show N more" is clicked, so one big
+  // order doesn't stretch its whole row of cards.
+  const CARD_ITEM_PREVIEW = 3;
+  const [expandedCardItems, setExpandedCardItems] = useState<Record<string, boolean>>({});
 
   // Statistics Summary (Accurately Scoped Per User & Date Filter)
   const stats = useMemo(() => {
@@ -2379,10 +2348,10 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
             </div>
           ) : (
             <>
-              <div className="flex gap-3.5 items-start" data-testid="manifest-card-grid">
-              {manifestCardColumns.map((column, columnIndex) => (
-              <div key={columnIndex} className="flex-1 min-w-0 flex flex-col gap-3.5" data-testid="manifest-card-column">
-              {column.map((m) => {
+              {/* Aligned card grid: cards in a row share the same height, and every card
+                  stacks header / info / products / note / footer in the same order and spacing. */}
+              <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 items-stretch" data-testid="manifest-card-grid">
+              {paginatedManifests.map((m) => {
                 const totalItemsCount = m.items.reduce((s, it) => s + it.quantity, 0);
                 const isPacked = m.status === 'Packed' || Boolean(m.packedAt);
 
@@ -2401,23 +2370,27 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                 const ghostBtn = 'px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap';
                 const iconBtn = 'w-8 h-8 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-blue-700 hover:border-blue-300 hover:bg-blue-50 transition cursor-pointer';
                 const metaLabel = 'text-[11px] text-slate-400 whitespace-nowrap';
+                const cardKey = String(m.id || m.orderId);
+                const itemsExpanded = Boolean(expandedCardItems[cardKey]);
+                const hiddenItemCount = Math.max(0, m.items.length - CARD_ITEM_PREVIEW);
+                const visibleItems = itemsExpanded ? m.items : m.items.slice(0, CARD_ITEM_PREVIEW);
 
                 return (
                   <div
                     key={m.id || m.orderId}
                     data-testid="manifest-order-row"
-                    className={`bg-white border border-slate-200 rounded-xl p-4 shadow-2xs hover:shadow-md transition-shadow overflow-hidden flex flex-col gap-3 min-w-0`}
+                    className="h-full bg-white border border-slate-200 rounded-xl shadow-2xs hover:shadow-md transition-shadow overflow-hidden flex flex-col min-w-0"
                   >
                     {/* Card body: order, people & dates, items, note */}
-                    <div className="min-w-0 space-y-3">
+                    <div className="min-w-0 flex-1 flex flex-col gap-3 p-4">
                       {/* Tinted header: Order ID, platform, status, item count */}
                       <div
-                        className={`-mx-4 -mt-4 px-4 py-2.5 border-b flex flex-wrap items-center gap-x-3 gap-y-1 ${
+                        className={`-mx-4 -mt-4 px-4 py-2 sm:py-0 min-h-12 sm:h-12 border-b flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 min-w-0 ${
                           isPacked ? 'bg-emerald-50 border-emerald-100' : 'bg-amber-50 border-amber-100'
                         }`}
                         data-testid="order-card-header"
                       >
-                        <span className="text-base font-mono font-bold text-slate-900 inline-flex items-center gap-1">
+                        <span className="text-base font-mono font-bold text-slate-900 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
                           <span>{m.orderId}</span>
                           <button
                             type="button"
@@ -2428,9 +2401,9 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                             <Copy className="w-3 h-3" />
                           </button>
                         </span>
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[11px] font-semibold text-slate-600">{m.platform}</span>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[11px] font-semibold text-slate-600 whitespace-nowrap shrink-0">{m.platform}</span>
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 ${
                             isPacked ? 'bg-white text-emerald-700 border border-emerald-200' : 'bg-white text-amber-700 border border-amber-200'
                           }`}
                           data-testid="order-status"
@@ -2438,16 +2411,16 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                           <span className={`w-1.5 h-1.5 rounded-full ${isPacked ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                           <span>{m.status}</span>
                         </span>
-                        <span className="ml-auto text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                        <span className="sm:ml-auto sm:pl-1 text-[11px] text-slate-600 tabular-nums whitespace-nowrap truncate min-w-0" title={`${totalItemsCount} ${totalItemsCount === 1 ? 'Item' : 'Items'} · ${m.items.length} ${m.items.length === 1 ? 'SKU' : 'SKUs'}`}>
                           {totalItemsCount} {totalItemsCount === 1 ? 'Item' : 'Items'} · {m.items.length} {m.items.length === 1 ? 'SKU' : 'SKUs'}
                         </span>
                       </div>
 
                       {/* Assigned to / Processed by / Packed: three aligned columns */}
-                      <div className="grid grid-cols-3 gap-x-3 gap-y-1.5 text-xs">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2 text-xs sm:min-h-[3.25rem]" data-testid="order-card-meta">
                         <div title="Assigned Packer responsible for packing this order">
                           <div className={`${metaLabel} inline-flex items-center gap-1`}><UserCheck className="w-3 h-3" />Assigned to:</div>
-                          <div className="font-medium text-slate-800 truncate">{m.assignedPackerName || 'Unassigned'}</div>
+                          <div className="font-medium text-slate-800 truncate" title={m.assignedPackerName || 'Unassigned'}>{m.assignedPackerName || 'Unassigned'}</div>
                         </div>
 
                         <div
@@ -2457,7 +2430,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                           <div className="min-w-0">
                             <span className="block font-medium text-slate-800 truncate">{m.processedByName || 'Operator'}</span>
                             {m.processedAt && (
-                              <span className="block text-[11px] text-slate-500">{fmtDate(m.processedAt)}, {fmtTime(m.processedAt)}</span>
+                              <span className="block text-[11px] text-slate-500 whitespace-nowrap tabular-nums">{fmtDate(m.processedAt)}, {fmtTime(m.processedAt)}</span>
                             )}
                           </div>
                         </div>
@@ -2472,9 +2445,9 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                               <PackageCheck className="w-3 h-3 shrink-0" />
                               <span>Packed:</span>
                             </div>
-                            <div>
-                              <span className="font-semibold text-emerald-700">{m.packedAt ? `${fmtDate(m.packedAt)}, ${fmtTime(m.packedAt)}` : '—'}</span>
-                            </div>
+                            {/* Same two-line shape as Processed by: date on top, time below */}
+                            <div className="font-semibold text-emerald-700 whitespace-nowrap">{m.packedAt ? fmtDate(m.packedAt) : '—'}</div>
+                            {m.packedAt && <div className="text-[11px] text-emerald-600 whitespace-nowrap tabular-nums">{fmtTime(m.packedAt)}</div>}
                           </div>
                         ) : (
                           <div data-testid="packed-at-pending">
@@ -2485,11 +2458,11 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                       </div>
 
                       {/* Product items: equal-width cells, qty always in the same spot */}
-                      <div className="grid gap-2 bg-slate-50 rounded-lg px-3 py-2.5">
-                        {m.items.map((it) => (
+                      <div className="grid gap-2 bg-slate-50 rounded-lg px-3 py-2.5" data-testid="order-card-items">
+                        {visibleItems.map((it) => (
                           <div
                             key={it.id || it.sku}
-                            className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3"
+                            className="grid grid-cols-[2rem_minmax(0,1fr)] sm:grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5"
                             data-testid="manifest-item"
                           >
                             <div
@@ -2510,11 +2483,12 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                               <div className="text-xs font-medium text-slate-900 truncate" title={it.productName || it.shortName}>
                                 {it.productName || it.shortName}
                               </div>
-                              <div className="flex flex-wrap items-center gap-x-2.5 text-[11px] text-slate-500 font-mono min-w-0">
+                              {/* GTIN and SKU always on their own lines, so every product row has the same height */}
+                              <div className="flex flex-col items-start text-[11px] leading-4 text-slate-500 font-mono min-w-0 whitespace-nowrap">
                                 {it.gtin && (
                                   <span
                                     onClick={() => handleCopyText(it.gtin, 'GTIN Barcode')}
-                                    className="hover:text-slate-900 cursor-pointer transition truncate"
+                                    className="hover:text-slate-900 cursor-pointer transition truncate max-w-full"
                                     title="Click to copy GTIN Barcode"
                                   >
                                     GTIN {it.gtin}
@@ -2523,7 +2497,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                                 {it.sku && (
                                   <span
                                     onClick={() => handleCopyText(it.sku, 'SKU Code')}
-                                    className="hover:text-slate-900 cursor-pointer transition truncate"
+                                    className="hover:text-slate-900 cursor-pointer transition truncate max-w-full"
                                     title="Click to copy SKU"
                                   >
                                     SKU {it.sku}
@@ -2532,8 +2506,8 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                               </div>
                             </div>
 
-                            {/* Pack quantity (stepper for pending orders, admins only) */}
-                            <div className="flex justify-end">
+                            {/* Pack quantity (stepper for pending orders, admins only); under the name on phones */}
+                            <div className="col-start-2 sm:col-start-auto flex sm:justify-end">
                               {isPacked || !isUserAdmin ? (
                                 <span
                                   className={`text-xs tabular-nums ${it.quantity > 1 ? 'font-semibold text-amber-700' : 'text-slate-600'}`}
@@ -2573,10 +2547,21 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                             </div>
                           </div>
                         ))}
+                        {hiddenItemCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedCardItems((prev) => ({ ...prev, [cardKey]: !itemsExpanded }))}
+                            className="justify-self-start inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:text-blue-800 cursor-pointer"
+                            aria-expanded={itemsExpanded}
+                          >
+                            <ChevronDown className={`w-3 h-3 transition-transform ${itemsExpanded ? 'rotate-180' : ''}`} />
+                            {itemsExpanded ? 'Show less' : `Show ${hiddenItemCount} more ${hiddenItemCount === 1 ? 'item' : 'items'}`}
+                          </button>
+                        )}
                       </div>
 
                       {m.notes && (
-                        <div className="text-xs text-slate-500">
+                        <div className="text-xs text-slate-500 truncate" title={m.notes}>
                           <span className="font-medium text-slate-700">Note: </span>
                           {m.notes}
                         </div>
@@ -2584,7 +2569,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                     </div>
 
                     {/* Card footer: item count & actions */}
-                    <div className="-mx-4 -mb-4 px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center gap-1.5 mt-auto" data-testid="order-card-footer">
+                    <div className="px-4 h-14 bg-slate-50 border-t border-slate-200 flex flex-nowrap items-center gap-1.5 shrink-0" data-testid="order-card-footer">
 
                       <div className="flex min-w-0 mr-auto">
                         {isPacked ? (
@@ -2612,11 +2597,13 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                             </button>
                           )
                         ) : isAssignedToOtherUser ? (
+                          // The packer's name is already in "Assigned to" above, so just say why there's no Start button.
                           <span
-                            className="px-2 py-1 text-xs text-slate-400 select-none truncate max-w-full"
-                            title={`This order is assigned to ${m.assignedPackerName || 'another packer'}`}
+                            className="px-1 py-1 text-xs text-slate-400 select-none inline-flex items-center gap-1.5 truncate max-w-full"
+                            title={`Only ${m.assignedPackerName || 'the assigned packer'} can pack this order`}
                           >
-                            Assigned to {m.assignedPackerName || 'Packer'}
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">Waiting for packer</span>
                           </span>
                         ) : (
                           <button
@@ -2669,8 +2656,6 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                   </div>
                 );
               })}
-              </div>
-              ))}
             </div>
 
             {/* Pagination Controls Footer */}
