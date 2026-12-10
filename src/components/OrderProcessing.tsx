@@ -68,6 +68,7 @@ import {
   syncManifestsWithCloud,
   syncVerificationLogsWithCloud,
   getStoredVerificationLogs,
+  getAllVerificationLogs,
   extractSpreadsheetId,
   findMatchingVideoForOrderId,
   reconcilePendingManifests,
@@ -82,6 +83,7 @@ import { isAdmin, isMasterAdmin } from '../lib/permissions';
 import { SmartProductImage } from './SmartProductImage';
 import { fmtDate, fmtTime, fmtDateTime } from '../lib/dateFormat';
 import { ShopifyOrdersPanel } from './ShopifyOrdersPanel';
+import { filterVerificationLogs } from '../lib/auditLogSearch';
 import { ShopifyOrder, SHOPIFY_ORDERS_EVENT, findShopifyOrder, itemsMissingGtin, shopifyItemsToManifest } from '../lib/shopify';
 
 interface OrderProcessingProps {
@@ -107,7 +109,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
   }, [isUserAdmin, activeSubTab]);
   const [manifests, setManifests] = useState<OrderManifest[]>(() => getStoredManifests());
   const [gtinCatalog, setGtinCatalog] = useState<GtinCatalogProduct[]>(() => getStoredGtinCatalog());
-  const [verificationLogs, setVerificationLogs] = useState<PackVerificationLog[]>(() => getStoredVerificationLogs());
+  const [verificationLogs, setVerificationLogs] = useState<PackVerificationLog[]>(() => getAllVerificationLogs());
   const [registeredUsers, setRegisteredUsers] = useState<User[]>([]);
   const [isLoadingUsers, setIsLoadingUsers] = useState<boolean>(false);
 
@@ -209,6 +211,16 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
 
   // --- GTIN Catalog Tab States ---
   const [gtinSearchQuery, setGtinSearchQuery] = useState<string>('');
+
+  // --- Pack Verification Audit Logs search (covers every event, not only the rows on screen) ---
+  const AUDIT_PAGE = 200;
+  const [auditSearchQuery, setAuditSearchQuery] = useState<string>('');
+  const [auditShowCount, setAuditShowCount] = useState<number>(AUDIT_PAGE);
+  const filteredAuditLogs = useMemo(
+    () => filterVerificationLogs(verificationLogs, auditSearchQuery),
+    [verificationLogs, auditSearchQuery]
+  );
+  useEffect(() => { setAuditShowCount(AUDIT_PAGE); }, [auditSearchQuery]);
   const [selectedTagFilter, setSelectedTagFilter] = useState<string>('ALL');
   const [isSyncingMasterSheet, setIsSyncingMasterSheet] = useState<boolean>(false);
   const [isInitializingTabs, setIsInitializingTabs] = useState<boolean>(false);
@@ -284,7 +296,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
       setManifests(getStoredManifests());
     };
     const handleGtinUpdate = () => setGtinCatalog(getStoredGtinCatalog());
-    const handleLogsUpdate = () => setVerificationLogs(getStoredVerificationLogs());
+    const handleLogsUpdate = () => setVerificationLogs(getAllVerificationLogs());
 
     window.addEventListener('vms_manifests_updated', handleManifestUpdate);
     window.addEventListener('vms_gtin_catalog_updated', handleGtinUpdate);
@@ -3277,17 +3289,53 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
             <h2 className="text-base font-black text-slate-900 tracking-tight flex items-center gap-2">
               <span>Pack Verification Audit Logs</span>
               <span className="text-xs font-mono bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full font-bold">
-                {verificationLogs.length} Events
+                {auditSearchQuery.trim()
+                  ? `${filteredAuditLogs.length} of ${verificationLogs.length} Events`
+                  : `${verificationLogs.length} Events`}
               </span>
             </h2>
           </div>
+
+          {verificationLogs.length > 0 && (
+            <div className="relative w-full sm:max-w-md">
+              <input
+                type="text"
+                value={auditSearchQuery}
+                onChange={(e) => setAuditSearchQuery(e.target.value)}
+                placeholder="Search Order ID, packer, status, GTIN, date..."
+                aria-label="Search pack verification audit logs"
+                data-testid="audit-log-search"
+                className="w-full pl-9 pr-8 py-2 border border-slate-200 rounded-xl text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+              />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              {auditSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setAuditSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  title="Clear search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
 
           {verificationLogs.length === 0 ? (
             <div className="p-12 text-center text-slate-400 space-y-2 border-2 border-dashed border-slate-200 rounded-2xl">
               <ShieldCheck className="w-10 h-10 mx-auto text-slate-300" />
               <div className="font-bold text-sm text-slate-600">No Verification Logs Yet</div>
             </div>
+          ) : filteredAuditLogs.length === 0 ? (
+            <div className="p-10 text-center text-slate-400 space-y-2 border-2 border-dashed border-slate-200 rounded-2xl">
+              <Search className="w-8 h-8 mx-auto text-slate-300" />
+              <div className="font-bold text-sm text-slate-600">No events match "{auditSearchQuery.trim()}"</div>
+              <button type="button" onClick={() => setAuditSearchQuery('')} className="text-xs font-bold text-blue-600 hover:underline cursor-pointer">
+                Clear search
+              </button>
+            </div>
           ) : (
+            <>
             <div className="overflow-x-auto border border-slate-200 rounded-2xl">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 font-mono text-slate-500 uppercase text-[10px]">
@@ -3303,8 +3351,8 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {verificationLogs.map((log, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50/80">
+                  {filteredAuditLogs.slice(0, auditShowCount).map((log, idx) => (
+                    <tr key={`${log.orderId}_${log.timestamp}_${idx}`} className="hover:bg-slate-50/80">
                       <td className="p-3 font-mono text-slate-500 whitespace-nowrap">
                         {fmtDateTime(log.timestamp)}
                       </td>
@@ -3357,6 +3405,19 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                 </tbody>
               </table>
             </div>
+            {filteredAuditLogs.length > auditShowCount && (
+              <div className="flex items-center justify-center gap-3 text-xs text-slate-500">
+                <span>Showing {auditShowCount} of {filteredAuditLogs.length}</span>
+                <button
+                  type="button"
+                  onClick={() => setAuditShowCount((n) => n + AUDIT_PAGE)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Show more
+                </button>
+              </div>
+            )}
+            </>
           )}
         </div>
       )}
