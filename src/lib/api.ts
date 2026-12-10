@@ -117,13 +117,130 @@ export const BACKEND_UNREACHABLE_MESSAGE =
   "Can't reach the Apps Script backend. If your internet works, Google's permission for the script has " +
   'probably expired: open the VMS script at script.google.com, run authorizeBackendUpdater and click Allow.';
 
+/** Google answers, but the VMS script itself does not run: its permission (OAuth grant) needs renewing. */
+export const BACKEND_PERMISSION_MESSAGE =
+  "Google has stopped running the VMS backend because its permission needs to be renewed. " +
+  'Open the VMS script at script.google.com, run authorizeBackendUpdater and click Allow. The app reconnects by itself afterwards.';
+
+/** Nothing from Google gets through: internet, firewall or DNS. */
+export const BACKEND_NO_NETWORK_MESSAGE =
+  "Can't reach Google (script.google.com) from this computer. Check the internet connection or firewall and try again.";
+
+/** The backend answers a quick check, so only this one request was lost. */
+export const BACKEND_REQUEST_DROPPED_MESSAGE =
+  'The backend is online, but Google dropped this request. Try again.';
+
+/** Fired on window when the app finds that the script's Google permission needs renewing. */
+export const BACKEND_PERMISSION_EVENT = 'vms_backend_permission';
+
+const SCRIPT_ID_KEY = 'vms_backend_script_id';
+
+export function rememberScriptId(id: unknown) {
+  const v = String(id || '').trim();
+  if (!/^[A-Za-z0-9_-]{20,}$/.test(v)) return;
+  try { localStorage.setItem(SCRIPT_ID_KEY, v); } catch (_) {}
+}
+
+/** Link to the VMS script in the Apps Script editor (the project list if the id isn't known yet). */
+export function getScriptEditorUrl(): string {
+  let id = '';
+  try { id = localStorage.getItem(SCRIPT_ID_KEY) || ''; } catch (_) {}
+  return id ? `https://script.google.com/home/projects/${encodeURIComponent(id)}/edit` : 'https://script.google.com/home';
+}
+
+export type BackendDiagnosis = 'ok' | 'permission' | 'network' | 'offline' | 'slow';
+
+const DIAGNOSIS_TTL_MS = 15000;
+const DIAGNOSIS_TIMEOUT_MS = 15000;
+const DIAGNOSIS_OK_TTL_MS = 3000;
+let lastDiagnosis: { url: string; at: number; result: Promise<BackendDiagnosis>; settled?: BackendDiagnosis } | null = null;
+
+async function fetchWithin(url: string, init: RequestInit, ms: number): Promise<Response> {
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), ms);
+  try { return await fetch(url, { ...init, signal: controller.signal }); } finally { clearTimeout(t); }
+}
+
+/**
+ * After a request fails with a bare network error, find out why:
+ *  - 'ok': the script answers a quick GET, so it is authorized and only that request was lost.
+ *  - 'permission': Google answers (an opaque no-cors reply comes back) but not with the script's
+ *    JSON. That is what an expired or revoked authorization looks like: Google serves its own
+ *    sign-in page without a CORS header.
+ *  - 'network': nothing from Google at all.
+ * Many requests can fail at once (the player reads 5 pieces ahead), so one check is shared for 15 s.
+ */
+export function diagnoseBackend(url?: string, force = false): Promise<BackendDiagnosis> {
+  const target = url || getStoredApiUrl();
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve('offline');
+  const now = Date.now();
+  if (!force && lastDiagnosis && lastDiagnosis.url === target) {
+    // An answer of 'ok' is kept only briefly: a fresh failure soon after deserves a fresh look.
+    const ttl = lastDiagnosis.settled === 'ok' ? DIAGNOSIS_OK_TTL_MS : DIAGNOSIS_TTL_MS;
+    if (now - lastDiagnosis.at < ttl) return lastDiagnosis.result;
+  }
+  const result = (async (): Promise<BackendDiagnosis> => {
+    try {
+      const sep = target.includes('?') ? '&' : '?';
+      const res = await fetchWithin(`${target}${sep}ping=${now}`, { method: 'GET', redirect: 'follow', credentials: 'omit', cache: 'no-store' }, DIAGNOSIS_TIMEOUT_MS);
+      const data = JSON.parse(await res.text());
+      if (data && data.success) {
+        if (data.scriptId) rememberScriptId(data.scriptId);
+        return 'ok';
+      }
+    } catch (_) {}
+    try {
+      await fetchWithin(target, { method: 'GET', mode: 'no-cors', redirect: 'follow', credentials: 'omit', cache: 'no-store' }, DIAGNOSIS_TIMEOUT_MS);
+      return 'permission';
+    } catch (err: any) {
+      return err && err.name === 'AbortError' ? 'slow' : 'network';
+    }
+  })();
+  const entry: NonNullable<typeof lastDiagnosis> = { url: target, at: now, result };
+  lastDiagnosis = entry;
+  result.then((r) => { entry.settled = r; entry.at = Date.now(); });
+  return result;
+}
+
+/** Google's own "Authorization is required" / sign-in page instead of the script's reply. */
+export function looksLikeGoogleAuthPage(text: string): boolean {
+  return /authorization is required|accounts\.google\.com|ServiceLogin|sign in to continue/i.test(String(text || ''));
+}
+
+let lastPermissionNotice = 0;
+function notifyBackendPermission() {
+  const now = Date.now();
+  if (now - lastPermissionNotice < 5000) return;
+  lastPermissionNotice = now;
+  try { window.dispatchEvent(new CustomEvent(BACKEND_PERMISSION_EVENT, { detail: { editorUrl: getScriptEditorUrl() } })); } catch (_) {}
+}
+
 /** Turns the browser's bare "Failed to fetch" into a message that says what to do. */
-export function backendUnreachableError(cause?: any): Error {
-  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  const err: any = new Error(offline ? 'You are offline. Check the internet connection and try again.' : BACKEND_UNREACHABLE_MESSAGE);
+export function backendUnreachableError(cause?: any, diagnosis?: BackendDiagnosis): Error {
+  const offline = diagnosis === 'offline' || (typeof navigator !== 'undefined' && navigator.onLine === false);
+  const message = offline
+    ? 'You are offline. Check the internet connection and try again.'
+    : diagnosis === 'permission' ? BACKEND_PERMISSION_MESSAGE
+    : diagnosis === 'network' ? BACKEND_NO_NETWORK_MESSAGE
+    : diagnosis === 'ok' ? BACKEND_REQUEST_DROPPED_MESSAGE
+    : BACKEND_UNREACHABLE_MESSAGE;
+  const err: any = new Error(message);
   err.unreachable = true;
+  if (diagnosis) err.diagnosis = offline ? 'offline' : diagnosis;
+  if (diagnosis === 'permission') {
+    err.code = 'BACKEND_PERMISSION';
+    err.fixUrl = getScriptEditorUrl();
+  }
   if (cause) err.cause = cause;
   return err;
+}
+
+/** Same as backendUnreachableError, after checking why the backend could not be reached. */
+export async function diagnosedUnreachableError(url: string, cause?: any): Promise<Error> {
+  let diagnosis: BackendDiagnosis | undefined;
+  try { diagnosis = await diagnoseBackend(url); } catch (_) {}
+  if (diagnosis === 'permission') notifyBackendPermission();
+  return backendUnreachableError(cause, diagnosis);
 }
 
 /** The original path: one request to the Apps Script web app. */
@@ -175,7 +292,7 @@ export async function requestAppsScript<T = any>(
       if (lastFetchErr && lastFetchErr.name === 'AbortError') {
         throw new Error(`Request timed out (${Math.round(timeoutMs / 1000)}s limit). Google Apps Script may be waking up or slow.`);
       }
-      throw backendUnreachableError(lastFetchErr);
+      throw await diagnosedUnreachableError(url, lastFetchErr);
     }
 
     let text: string;
@@ -201,6 +318,10 @@ export async function requestAppsScript<T = any>(
       data = JSON.parse(text);
     } catch (err) {
       if (text.startsWith('<!DOCTYPE') || text.startsWith('<html')) {
+        if (looksLikeGoogleAuthPage(text)) {
+          notifyBackendPermission();
+          throw backendUnreachableError(undefined, 'permission');
+        }
         throw new Error(
           'Google Apps Script returned an HTML page instead of JSON. Ensure the Web App is deployed as "Execute as: Me" and "Who has access: Anyone".'
         );
@@ -342,6 +463,7 @@ export async function checkBackendHealth(customUrl?: string): Promise<{
       url
     );
     if (res && res.success) {
+      if ((res as any).scriptId) rememberScriptId((res as any).scriptId);
       return { online: true, version: res.version || '2.9.38', service: res.service || 'Order Packing Video System' };
     }
   } catch (err) {
@@ -355,13 +477,18 @@ export async function checkBackendHealth(customUrl?: string): Promise<{
       credentials: 'omit',
     });
     const text = await res.text();
+    if (looksLikeGoogleAuthPage(text)) {
+      notifyBackendPermission();
+      return { online: false, error: BACKEND_PERMISSION_MESSAGE };
+    }
     const data = JSON.parse(text);
     if (data.success && data.status === 'online') {
+      if (data.scriptId) rememberScriptId(data.scriptId);
       return { online: true, version: data.version, service: data.service };
     }
     return { online: false, error: data.error || 'Unexpected response status' };
   } catch (err: any) {
-    if (err instanceof TypeError) return { online: false, error: backendUnreachableError(err).message };
+    if (err instanceof TypeError) return { online: false, error: (await diagnosedUnreachableError(url, err)).message };
     return { online: false, error: err.message || 'Connection failed. Please ensure Web App is deployed with "Anyone" access.' };
   }
 }

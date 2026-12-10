@@ -59,9 +59,15 @@ function doGet(e) {
     driveFolderId: CONFIG.HARDWIRED_PARENT_FOLDER_ID,
     spreadsheetId: CONFIG.HARDWIRED_SPREADSHEET_ID,
     transport: 'github-pages',
+    scriptId: scriptIdSafe_(),
     timestamp: new Date().toISOString()
   };
   return output_(payload, callback);
+}
+
+/** The Apps Script project id, so the app can link straight to the editor when Google's permission needs renewing. */
+function scriptIdSafe_() {
+  try { return String(ScriptApp.getScriptId() || ''); } catch (_) { return ''; }
 }
 
 // Passwords that were shipped as defaults in earlier versions and must never work again.
@@ -106,7 +112,7 @@ function doPost(e) {
       if (FAST_ACTIONS_.indexOf(a) === -1) { try { applySheetDateFormats_(false); } catch (_) {} }
     }
     switch(a) {
-      case 'health': return output_({success:true, status:'online', version:'3.0.0', service:'Order Packing Video System (VMS 3.0)'});
+      case 'health': return output_({success:true, status:'online', version:'3.0.0', service:'Order Packing Video System (VMS 3.0)', scriptId: scriptIdSafe_()});
       case 'setup': return output_(setupSystem());
       case 'repairPlaybackUrls': return output_(repairPlaybackUrls());
       case 'migrateReturns': return output_(migrateExistingReturns());

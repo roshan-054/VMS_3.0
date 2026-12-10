@@ -12,29 +12,80 @@ const store = new Map<string, string>();
 (globalThis as any).window ??= globalThis;
 (globalThis as any).dispatchEvent ??= () => true;
 
-const { requestAppsScript, checkBackendHealth, BACKEND_UNREACHABLE_MESSAGE } = await import('../src/lib/api.ts');
+const {
+  requestAppsScript, checkBackendHealth, diagnoseBackend, getScriptEditorUrl,
+  BACKEND_PERMISSION_MESSAGE, BACKEND_NO_NETWORK_MESSAGE, BACKEND_REQUEST_DROPPED_MESSAGE, BACKEND_PERMISSION_EVENT,
+} = await import('../src/lib/api.ts');
+
+const events: string[] = [];
+(globalThis as any).dispatchEvent = (e: any) => { events.push(e.type); return true; };
+(globalThis as any).CustomEvent ??= class { type: string; detail: any; constructor(t: string, o?: any) { this.type = t; this.detail = o?.detail; } };
 
 const realFetch = globalThis.fetch;
 const URL_ = 'https://script.google.com/macros/s/test/exec';
-test.afterEach(() => { (globalThis as any).fetch = realFetch; });
+let n = 0;
+const nextUrl = () => `https://script.google.com/macros/s/test${++n}/exec`; // fresh URL = no shared 15 s check
+test.afterEach(() => { (globalThis as any).fetch = realFetch; events.length = 0; });
+
+/** How Google behaves when the script's permission has expired: every CORS request fails, a no-cors one gets an (opaque) answer. */
+const expiredGoogle = async (_u: string, init: any = {}) => {
+  if (init.mode === 'no-cors') return new Response(null, { status: 200 });
+  throw new TypeError('Failed to fetch');
+};
 
 // When Google's permission for the script expires, Apps Script answers with a sign-in page that has
 // no CORS header, so the browser only says "Failed to fetch". The app must say what to do instead.
-test('a blocked request says the backend is unreachable and how to re-authorize', async () => {
-  (globalThis as any).fetch = async () => { throw new TypeError('Failed to fetch'); };
-  await assert.rejects(requestAppsScript('getTeamActivity', {}, URL_), (err: any) => {
-    assert.equal(err.message, BACKEND_UNREACHABLE_MESSAGE);
+test('expired permission: says how to re-authorize, links the script and raises the banner', async () => {
+  (globalThis as any).fetch = expiredGoogle;
+  await assert.rejects(requestAppsScript('getTeamActivity', {}, nextUrl()), (err: any) => {
+    assert.equal(err.message, BACKEND_PERMISSION_MESSAGE);
     assert.match(err.message, /authorizeBackendUpdater/);
     assert.equal(err.unreachable, true);
+    assert.equal(err.code, 'BACKEND_PERMISSION');
+    assert.match(err.fixUrl, /^https:\/\/script\.google\.com\//);
     return true;
   });
+  assert.deepEqual(events, [BACKEND_PERMISSION_EVENT]);
 });
 
 test('Health & Diagnostics shows the same message, not "Failed to fetch"', async () => {
-  (globalThis as any).fetch = async () => { throw new TypeError('Failed to fetch'); };
-  const res = await checkBackendHealth(URL_);
+  (globalThis as any).fetch = expiredGoogle;
+  const res = await checkBackendHealth(nextUrl());
   assert.equal(res.online, false);
-  assert.equal(res.error, BACKEND_UNREACHABLE_MESSAGE);
+  assert.equal(res.error, BACKEND_PERMISSION_MESSAGE);
+});
+
+test('no internet to Google: says so and does not blame the permission', async () => {
+  (globalThis as any).fetch = async () => { throw new TypeError('Failed to fetch'); };
+  await assert.rejects(requestAppsScript('getVideoChunk', {}, nextUrl()), (err: any) => {
+    assert.equal(err.message, BACKEND_NO_NETWORK_MESSAGE);
+    assert.doesNotMatch(err.message, /authorizeBackendUpdater/);
+    return true;
+  });
+  assert.deepEqual(events, []);
+});
+
+test('one dropped request while the backend is fine: says try again, no permission banner', async () => {
+  (globalThis as any).fetch = async (_u: string, init: any = {}) => {
+    if (init.method === 'POST') throw new TypeError('Failed to fetch');
+    return Response.json({ success: true, status: 'online', scriptId: '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789' });
+  };
+  await assert.rejects(requestAppsScript('getVideoChunk', {}, nextUrl()), (err: any) => {
+    assert.equal(err.message, BACKEND_REQUEST_DROPPED_MESSAGE);
+    return true;
+  });
+  assert.deepEqual(events, []);
+  assert.equal(getScriptEditorUrl(), 'https://script.google.com/home/projects/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit');
+});
+
+test('many failures at once share one check', async () => {
+  let calls = 0;
+  (globalThis as any).fetch = async (u: string, init: any = {}) => { calls++; return expiredGoogle(u, init); };
+  const url = nextUrl();
+  await Promise.allSettled([1, 2, 3, 4, 5].map(() => requestAppsScript('getVideoChunk', {}, url)));
+  assert.equal(calls, 5 + 2); // 5 requests + one CORS ping + one no-cors probe
+  assert.equal(await diagnoseBackend(url), 'permission');
+  assert.equal(calls, 7);
 });
 
 test('a working backend is still reported online', async () => {
