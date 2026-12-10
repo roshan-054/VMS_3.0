@@ -154,7 +154,9 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
   const [isRefreshingData, setIsRefreshingData] = useState<boolean>(false);
 
   // Function to perform a complete live refresh of all manifest orders, GTIN catalog, and verification logs from Google Sheets
-  const handleRefreshAllLiveData = async () => {
+  // fromSheet: read the GTIN catalog straight from the Google Sheet (button clicks), not only the
+  // app's fast copy (automatic refresh when the page opens).
+  const handleRefreshAllLiveData = async (fromSheet = false) => {
     if (isRefreshingData) return;
     setIsRefreshingData(true);
 
@@ -167,7 +169,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
         syncManifestsWithCloud({ force: true }).then((res) => {
           if (res && res.manifests && res.manifests.length > 0) setManifests(res.manifests);
         }),
-        syncGtinCatalogFromSavedConfig().then(() => {
+        syncGtinCatalogFromSavedConfig({ fromSheet }).then(() => {
           setGtinCatalog(getStoredGtinCatalog());
         }),
         syncVerificationLogsWithCloud().then((res) => {
@@ -570,7 +572,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
   const handleSyncMasterSheet = async () => {
     setIsSyncingMasterSheet(true);
     try {
-      const res = await syncGtinCatalogFromSavedConfig();
+      const res = await syncGtinCatalogFromSavedConfig({ fromSheet: true });
 
       if (res.success) {
         const updatedCatalog = getStoredGtinCatalog();
@@ -1473,7 +1475,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
             <button
               type="button"
               disabled={isRefreshingData}
-              onClick={handleRefreshAllLiveData}
+              onClick={() => handleRefreshAllLiveData(true)}
               className={`px-3.5 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer shadow-2xs ${
                 isRefreshingData
                   ? 'bg-indigo-600 text-white shadow-md'
@@ -2761,7 +2763,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    Clicking <strong>Sync Now</strong> automatically fetches all products &amp; GTIN barcodes from this sheet and tab directly into your catalog.
+                    Clicking <strong>Sync Now</strong> fetches all products &amp; GTIN barcodes from this sheet and tab into your catalog, including rows added or edited directly in the Google Sheet.
                   </p>
                 </div>
               </div>

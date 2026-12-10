@@ -204,6 +204,7 @@ function doPost(e) {
       case 'logPackVerification': return output_(logPackVerification_(p));
       case 'getPackVerificationLogs': return output_(getPackVerificationLogs_(p));
       case 'getGtinCatalog': return output_(getGtinCatalog_(p));
+      case 'refreshGtinCatalogFromSheet': return output_(refreshGtinCatalogFromSheet_(p));
       case 'saveGtinProduct': return output_(saveGtinProduct_(p));
       case 'deleteGtinProduct': return output_(deleteGtinProduct_(p));
       case 'deleteGtinProductsBatch': return output_(deleteGtinProductsBatch_(p));
@@ -870,7 +871,7 @@ const ACTION_PERMISSIONS_ = {
   scanSheetCleanup: 'canManageSettings', runSheetCleanup: 'canManageSettings', getSheetCleanupProgress: 'canManageSettings',
   listCleanupArchive: 'canManageSettings', restoreCleanupArchive: 'canManageSettings',
   getBackendUpdateStatus: 'canManageSettings', updateBackend: 'canManageSettings', rollbackBackend: 'canManageSettings',
-  getStationQueues: 'admin', getTeamActivity: 'admin'
+  getStationQueues: 'admin', getTeamActivity: 'admin', refreshGtinCatalogFromSheet: 'admin'
 };
 
 function roleDefaultPermissions_(role){
@@ -5852,6 +5853,29 @@ function getGtinCatalog_(p) {
     appliedTags: res.appliedTags,
     tabName: sh.getName()
   };
+}
+
+/**
+ * "Sync Now" for the master GTINCatalog tab: read the tab from the Google Sheet itself.
+ * With Supabase on, the app normally reads its copy, so products typed or edited directly in the
+ * Sheet only showed up after the hourly sweep. This writes any app changes still on their way into
+ * the Sheet first, then makes Supabase match the tab exactly (rows removed from the Sheet are removed
+ * too; app changes not yet in the Sheet are protected by vms_reconcile_tab), then returns the tab.
+ */
+function refreshGtinCatalogFromSheet_(p) {
+  p = p || {};
+  var copied = null;
+  if (sbEnabled_()) {
+    try { sbDrain_(20000); } catch (e) { console.warn('Drain before catalog refresh:', e); }
+    getGtinCatalogSheet_(); // make sure the tab exists
+    copied = sbReconcileTab_(CONFIG.GTIN_CATALOG_SHEET, true);
+  }
+  var res = getGtinCatalog_({ tabName: CONFIG.GTIN_CATALOG_SHEET, tags: p.tags, tag: p.tag });
+  if (res && res.success) {
+    res.fromSheet = true;
+    if (copied) res.supabase = copied;
+  }
+  return res;
 }
 
 function saveGtinProduct_(p) {

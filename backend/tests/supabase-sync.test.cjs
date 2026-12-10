@@ -184,6 +184,42 @@ test('Supabase sync with the Google Sheet', async (t) => {
   rt.call('syncSheetNow', { token: login.token });
   assert.equal(rt.sheets.get('OrderManifest').rows[1][1], 'ORD-10');
 
+  // --- "Sync Now" on the GTIN catalog reads the Sheet tab itself: rows typed, edited or removed
+  //     directly in the Sheet reach Supabase at once, and app changes not yet in the Sheet are kept.
+  const gSheet = rt.sheets.get('GTINCatalog');
+  gSheet.rows.push([new Date('2026-12-10T10:00:00Z'), '8906191690025', 'UP-KUM-01', 'Kumkum Powder', 'Kumkum Powder', 'General', '', 1, '', 'Active-online']);
+  gSheet.rows[1][3] = 'Soap (edited in Sheet)';
+  await rpc(sb, 'vms_apply', { p_token: login.token, p_ops: [
+    { op: 'insert', tab: 'GTINCatalog', key: 'g:8906191690667', vals: ['10-Dec-26 10:00', '8906191690667', 'SHR-AK-02', 'Akshat', 'Akshat', 'General', '', 1, '', 'Active-online'] },
+  ] });
+  // Before the refresh the app's copy still has the old name and lacks the Sheet-only row.
+  pull = await rpc(sb, 'vms_pull', { p_token: login.token, p_tabs: ['GTINCatalog'] });
+  assert.equal(byTab(pull.rows, 'GTINCatalog').length, 2);
+  let ref = rt.call('refreshGtinCatalogFromSheet', { token: login.token, tags: ['Active-online'] });
+  assert.equal(ref.success, true, JSON.stringify(ref));
+  assert.equal(ref.fromSheet, true);
+  assert.deepEqual(ref.catalog.map((p) => p.gtin).sort(), ['08901234567890', '8906191690025', '8906191690667']);
+  assert.equal(ref.catalog.find((p) => p.gtin === '08901234567890').productName, 'Soap (edited in Sheet)');
+  pull = await rpc(sb, 'vms_pull', { p_token: login.token, p_tabs: ['GTINCatalog'] });
+  let gRows = byTab(pull.rows, 'GTINCatalog');
+  assert.equal(gRows.length, 3, 'Sheet-only row added, app-only row kept (written into the Sheet first)');
+  assert.ok(gRows.some((r) => r.v[3] === 'Soap (edited in Sheet)'));
+  assert.ok(gSheet.rows.some((r) => String(r[1]) === '8906191690667'), 'app row written into the Sheet before reading it');
+  // A product deleted directly in the Sheet disappears from the app too.
+  const kIdx = gSheet.rows.findIndex((r) => String(r[1]) === '8906191690025');
+  gSheet.rows.splice(kIdx, 1);
+  ref = rt.call('refreshGtinCatalogFromSheet', { token: login.token, tags: ['Active-online'] });
+  assert.equal(ref.catalog.length, 2);
+  pull = await rpc(sb, 'vms_pull', { p_token: login.token, p_tabs: ['GTINCatalog'] });
+  gRows = byTab(pull.rows, 'GTINCatalog');
+  assert.equal(gRows.length, 2);
+  assert.ok(!gRows.some((r) => String(r.v[1]) === '8906191690025'));
+  // Admins only.
+  rt.sheets.get('Users').rows.push([new Date(), 'Packer', 'packer@vms.test', rt.hash('Secret123!'), 'User', 'Approved']);
+  const plog = rt.call('login', { email: 'packer@vms.test', password: 'Secret123!' });
+  assert.equal(plog.success, true, JSON.stringify(plog));
+  assert.equal(rt.call('refreshGtinCatalogFromSheet', { token: plog.token }).success, false);
+
   // --- Supabase down: the copy waits and is sent by the next trigger run
   rt.props.set('SUPABASE_URL', 'http://127.0.0.1:1');
   rt.call('downloadLog', { token: login.token, orderId: 'ORD-2', platform: 'Amazon' });
