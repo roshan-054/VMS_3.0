@@ -44,6 +44,7 @@ import {
 import { getStoredManifests, startGlobalManifestSyncLoop } from './lib/manifestStorage';
 import { startStationReporter } from './lib/stationReporter';
 import { SESSION_EXPIRED_EVENT, requestApi } from './lib/api';
+import BackendPermissionBanner from './components/BackendPermissionBanner';
 import { initUploadWorker } from './lib/uploadWorker';
 import { appBuildLabel, watchForNewBuild } from './lib/appVersion';
 import { ScanRecord } from './components/ScanRecord';
@@ -330,12 +331,15 @@ export function App() {
 
   if (!currentUser) {
     return (
-      <AuthView
-        onLoginSuccess={(user) => {
-          updateCurrentUser(user);
-        }}
-        onShowToast={showToast}
-      />
+      <>
+        <BackendPermissionBanner onFixed={() => showToast('The backend is working again.', 'success')} />
+        <AuthView
+          onLoginSuccess={(user) => {
+            updateCurrentUser(user);
+          }}
+          onShowToast={showToast}
+        />
+      </>
     );
   }
 
@@ -623,6 +627,7 @@ export function App() {
 
       {/* Main Content Viewport */}
       <div className="flex-1 flex flex-col min-w-0 bg-slate-100">
+        <BackendPermissionBanner onFixed={() => showToast('The backend is working again.', 'success')} />
         {newBuildReady && (
           <div id="new-version-banner" className="bg-blue-600 text-white text-xs font-semibold px-4 py-2 flex items-center justify-center gap-3">
             <span>A newer version of VMS has been published.</span>

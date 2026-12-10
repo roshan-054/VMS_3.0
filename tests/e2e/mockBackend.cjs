@@ -24,6 +24,12 @@ function createMockBackend({ manifests = 0, latencyMs = 0, latencyByAction = {} 
   async function handle(route) {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
+    if (req.method() === 'GET') {
+      // doGet: the quick status check the app uses to tell a lost request from a backend problem.
+      let text;
+      try { text = rt.sandbox.doGet({ parameter: {} }).text; } catch (e) { text = JSON.stringify({ success: false, error: String(e.message || e) }); }
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: text });
+    }
     let body = {};
     try { body = JSON.parse(req.postData() || '{}'); } catch { /* ignore */ }
     calls.push({ action: body.action, at: Date.now() });
