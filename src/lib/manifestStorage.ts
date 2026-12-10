@@ -1419,6 +1419,21 @@ export async function syncGtinFromGoogleSheet(
 
 // --- Pack Verification Logs Store ---
 
+// The browser keeps only the newest 500 audit events in localStorage. The full list from the sheet
+// is kept in memory here so the Audit Logs tab (and its search) can cover every event.
+let allVerificationLogs: PackVerificationLog[] | null = null;
+
+/** Every pack verification event known this session: the full cloud list when synced, else the stored 500. */
+export function getAllVerificationLogs(): PackVerificationLog[] {
+  const stored = getStoredVerificationLogs();
+  if (!allVerificationLogs || allVerificationLogs.length <= stored.length) return stored;
+  // Fold in anything newer that was saved locally since the last cloud sync.
+  const seen = new Set(allVerificationLogs.map((l) => `${l.orderId}_${l.timestamp}`));
+  const fresh = stored.filter((l) => !seen.has(`${l.orderId}_${l.timestamp}`));
+  if (fresh.length === 0) return allVerificationLogs;
+  return [...fresh, ...allVerificationLogs].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+}
+
 export function getStoredVerificationLogs(): PackVerificationLog[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_VERIFICATION_LOGS);
@@ -1631,11 +1646,12 @@ export async function syncVerificationLogsWithCloud(): Promise<{ success: boolea
           }
         });
         const merged = Array.from(map.values()).sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+        allVerificationLogs = merged;
         saveStoredVerificationLogs(merged);
         return { success: true, logs: merged };
       }
     }
-    return { success: true, logs: getStoredVerificationLogs() };
+    return { success: true, logs: getAllVerificationLogs() };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Verification logs cloud sync error' };
   }
