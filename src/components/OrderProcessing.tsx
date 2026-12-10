@@ -98,9 +98,17 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
   onStartPackingOrder
 }) => {
   const isUserAdmin = isAdmin(currentUser);
-  const [activeSubTab, setActiveSubTab] = useState<'entry' | 'manifest' | 'gtin' | 'audit'>(() =>
-    isUserAdmin ? 'entry' : 'manifest'
-  );
+  const [activeSubTab, setActiveSubTab] = useState<'entry' | 'manifest' | 'gtin' | 'audit'>(() => {
+    // Remembered for this browser tab, so an automatic update reload opens the same sub-tab.
+    try {
+      const saved = sessionStorage.getItem('vms_order_processing_subtab');
+      if (saved === 'entry' || saved === 'manifest' || saved === 'gtin' || saved === 'audit') return saved;
+    } catch { /* private mode */ }
+    return isUserAdmin ? 'entry' : 'manifest';
+  });
+  useEffect(() => {
+    try { sessionStorage.setItem('vms_order_processing_subtab', activeSubTab); } catch { /* private mode */ }
+  }, [activeSubTab]);
 
   useEffect(() => {
     if (!isUserAdmin && (activeSubTab === 'entry' || activeSubTab === 'audit' || activeSubTab === 'gtin')) {
@@ -221,6 +229,28 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
     [verificationLogs, auditSearchQuery]
   );
   useEffect(() => { setAuditShowCount(AUDIT_PAGE); }, [auditSearchQuery]);
+
+  // While the Audit Logs tab is open it keeps itself up to date: every minute and whenever the
+  // browser tab is shown again, it pulls the full log from the sheet (no Refresh click needed).
+  useEffect(() => {
+    if (!isUserAdmin || activeSubTab !== 'audit') return;
+    let busy = false;
+    const pull = async () => {
+      if (busy || document.visibilityState === 'hidden') return;
+      busy = true;
+      try {
+        const res = await syncVerificationLogsWithCloud();
+        if (res && res.logs && res.logs.length > 0) setVerificationLogs(res.logs);
+      } catch (_) {
+      } finally {
+        busy = false;
+      }
+    };
+    const timer = window.setInterval(pull, 60 * 1000);
+    const onVis = () => { if (document.visibilityState === 'visible') pull(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVis); };
+  }, [isUserAdmin, activeSubTab]);
   const [selectedTagFilter, setSelectedTagFilter] = useState<string>('ALL');
   const [isSyncingMasterSheet, setIsSyncingMasterSheet] = useState<boolean>(false);
   const [isInitializingTabs, setIsInitializingTabs] = useState<boolean>(false);

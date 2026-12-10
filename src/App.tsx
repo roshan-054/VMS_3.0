@@ -46,6 +46,9 @@ import { startStationReporter } from './lib/stationReporter';
 import { SESSION_EXPIRED_EVENT, requestApi } from './lib/api';
 import { initUploadWorker } from './lib/uploadWorker';
 import { appBuildLabel, watchForNewBuild } from './lib/appVersion';
+import { reloadWhenSafe, isTypingSomething, isPopupOpen, canAutoReloadFor } from './lib/autoUpdate';
+import { isStationRecording } from './lib/recordingState';
+import { getWorkerStatus } from './lib/uploadWorker';
 import { ScanRecord } from './components/ScanRecord';
 import { AuthView } from './components/AuthView';
 
@@ -111,13 +114,38 @@ export function App() {
 
   const [activeTab, setActiveTab] = useState<
     'record' | 'processing' | 'queue' | 'logs' | 'search' | 'reports' | 'analytics' | 'health' | 'team' | 'admin' | 'settings'
-  >('record');
+  >(() => {
+    // Kept for this browser tab only, so an automatic update (or a manual reload) lands back here.
+    try { return (sessionStorage.getItem('vms_active_tab') as any) || 'record'; } catch { return 'record'; }
+  });
+  useEffect(() => {
+    try { sessionStorage.setItem('vms_active_tab', activeTab); } catch { /* private mode */ }
+  }, [activeTab]);
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [isNightMode, setIsNightMode] = useState<boolean>(() => getStoredNightMode());
-  const [newBuildReady, setNewBuildReady] = useState(false);
-  useEffect(() => watchForNewBuild(() => setNewBuildReady(true)), []);
+  const [newBuildId, setNewBuildId] = useState<string | null>(null);
+  const newBuildReady = !!newBuildId;
+  // '' = about to update; otherwise why it is waiting (recording, upload, typing).
+  const [updateWaitReason, setUpdateWaitReason] = useState<string>('');
+  useEffect(() => watchForNewBuild((b) => setNewBuildId(b.id), 2 * 60 * 1000), []);
+  // A new version installs itself: the tab reloads on its own as soon as nothing would be lost.
+  useEffect(() => {
+    if (!newBuildId) return;
+    // Already reloaded once for this build and still on the old one (stale cache): just offer the button.
+    if (!canAutoReloadFor(newBuildId)) { setUpdateWaitReason('manual'); return; }
+    return reloadWhenSafe({
+      targetId: newBuildId,
+      blockers: () => ({
+        recording: isStationRecording(),
+        uploading: !!getWorkerStatus().isProcessing,
+        typing: isTypingSomething(),
+        popup: isPopupOpen(),
+      }),
+      onWaiting: setUpdateWaitReason,
+    });
+  }, [newBuildId]);
   const [pendingQueueCount, setPendingQueueCount] = useState(0);
   const [pendingManifestCount, setPendingManifestCount] = useState<number>(() => {
     return getStoredManifests().filter((m) => m.status === 'Pending').length;
@@ -625,7 +653,14 @@ export function App() {
       <div className="flex-1 flex flex-col min-w-0 bg-slate-100">
         {newBuildReady && (
           <div id="new-version-banner" className="bg-blue-600 text-white text-xs font-semibold px-4 py-2 flex items-center justify-center gap-3">
-            <span>A newer version of VMS has been published.</span>
+            <span>
+              A newer version of VMS has been published.{' '}
+              {updateWaitReason === 'manual'
+                ? 'Click Reload now to switch to it.'
+                : updateWaitReason
+                  ? `It will update automatically ${updateWaitReason}.`
+                  : 'Updating automatically in a few seconds…'}
+            </span>
             <button
               id="new-version-reload-btn"
               onClick={() => window.location.reload()}
