@@ -53,6 +53,7 @@ const ACTION_TIMEOUT_MS: Record<string, number> = {
   advancedSearch: 60000,
   searchOrders: 60000,
   syncExternalGtinSheet: 120000,
+  refreshGtinCatalogFromSheet: 120000,
   getGtinCatalog: 60000,
   saveGtinCatalogBatch: 120000,
   getOrderManifests: 60000,

@@ -1109,7 +1109,8 @@ function syncMessage(count: number, tab: string, tags: string[], res: CatalogShe
  */
 export async function syncGtinWithMasterSheet(
   tagsFilter?: string | string[],
-  tabName?: string
+  tabName?: string,
+  opts: { fromSheet?: boolean } = {}
 ): Promise<{
   success: boolean;
   count: number;
@@ -1121,10 +1122,23 @@ export async function syncGtinWithMasterSheet(
     const effectiveTab = tabName || config.tabName || 'GTINCatalog';
     const appliedTags = parseTagList(tagsFilter !== undefined ? tagsFilter : config.tagsFilter);
 
-    const res = await requestApi<CatalogSheetResponse & { catalog?: GtinCatalogProduct[]; count?: number }>(
-      'getGtinCatalog',
-      { tabName: effectiveTab, tags: appliedTags }
-    );
+    type CatalogRes = CatalogSheetResponse & { catalog?: GtinCatalogProduct[]; count?: number; fromSheet?: boolean };
+    let res: CatalogRes | null = null;
+    let needsBackendUpdate = false;
+    if (opts.fromSheet !== false && effectiveTab.trim().toLowerCase() === 'gtincatalog') {
+      // Read the GTINCatalog tab from the Google Sheet itself (not the app's Supabase copy), so
+      // products added or edited directly in the Sheet show up straight away.
+      try {
+        res = await requestApi<CatalogRes>('refreshGtinCatalogFromSheet', { tabName: effectiveTab, tags: appliedTags });
+      } catch (err: any) {
+        if (err?.code === 'AUTH_REQUIRED') throw err;
+        // Older backend (unknown action) or a packer account (admins only): use the normal read below.
+        needsBackendUpdate = /unknown action/i.test(String(err?.message || ''));
+      }
+    }
+    if (!res) {
+      res = await requestApi<CatalogRes>('getGtinCatalog', { tabName: effectiveTab, tags: appliedTags });
+    }
 
     if (!res || !res.success || !Array.isArray(res.catalog)) {
       throw new Error((res && res.error) || 'Could not fetch GTIN catalog from Google Sheet.');
@@ -1147,7 +1161,10 @@ export async function syncGtinWithMasterSheet(
       return { success: false, count: 0, message: syncMessage(0, activeTab, appliedTags, res) };
     }
     const items = replaceCatalogFromSheet(targetList);
-    return { success: true, count: items.length, message: syncMessage(items.length, activeTab, appliedTags, res), items };
+    const note = needsBackendUpdate
+      ? ' To read edits made directly in the Google Sheet, click Settings > Backend code > Update backend now.'
+      : '';
+    return { success: true, count: items.length, message: syncMessage(items.length, activeTab, appliedTags, res) + note, items };
   } catch (err: any) {
     console.warn('Master Sheet GTIN Sync notice:', err);
     return {
@@ -1159,12 +1176,14 @@ export async function syncGtinWithMasterSheet(
 }
 
 /** Sync using the saved sheet, tab and tag settings (used by Refresh and auto-sync). */
-export async function syncGtinCatalogFromSavedConfig(): Promise<{ success: boolean; count: number; message: string }> {
+export async function syncGtinCatalogFromSavedConfig(
+  opts: { fromSheet?: boolean } = {}
+): Promise<{ success: boolean; count: number; message: string }> {
   const cfg = getGtinSheetConfig();
   const tab = cfg.tabName?.trim() || 'GTINCatalog';
   const res = cfg.sheetIdOrUrl && cfg.sheetIdOrUrl.trim()
     ? await syncGtinFromGoogleSheet(cfg.sheetIdOrUrl.trim(), tab, cfg.tagsFilter || '')
-    : await syncGtinWithMasterSheet(cfg.tagsFilter || '', tab);
+    : await syncGtinWithMasterSheet(cfg.tagsFilter || '', tab, opts);
   if (res.success) saveGtinSheetConfig({ ...getGtinSheetConfig(), lastSyncTime: new Date().toISOString(), totalSyncedItems: res.count });
   return res;
 }
