@@ -91,11 +91,12 @@ for (const r of runs) {
     }
     const xs = [...new Set(boxes.map((b) => Math.round(b.x)))];
     check(`${r.name}: ${r.cols} column(s)`, xs.length === r.cols, xs.join(','));
-    check(`${r.name}: 10 cards on page 1`, n === 10, n);
+    check(`${r.name}: 12 cards on page 1`, n === 12, n);
+    check(`${r.name}: every row on page 1 is full`, n % r.cols === 0, `${n} cards, ${r.cols} per row`);
     const rows = {};
     boxes.forEach((b) => (rows[Math.round(b.y)] ||= []).push(b));
     const rowList = Object.keys(rows).map(Number).sort((a, b) => a - b).map((k) => rows[k]);
-    check(`${r.name}: cards form rows of ${r.cols}`, rowList.slice(0, -1).every((row) => row.length === r.cols), rowList.map((x) => x.length).join(','));
+    check(`${r.name}: cards form rows of ${r.cols}`, rowList.every((row) => row.length === r.cols), rowList.map((x) => x.length).join(','));
     let worst = 0;
     for (const row of rowList) {
       const spread = (f) => Math.max(...row.map(f)) - Math.min(...row.map(f));
