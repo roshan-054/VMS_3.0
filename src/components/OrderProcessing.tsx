@@ -202,7 +202,7 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [platformFilter, setPlatformFilter] = useState<string>('ALL');
   const [manifestSortBy, setManifestSortBy] = useState<'newest' | 'oldest' | 'orderId' | 'orderIdDesc'>('newest');
-  const [itemsPerPage, setItemsPerPage] = useState<number | 'ALL'>(10);
+  const [itemsPerPage, setItemsPerPage] = useState<number | 'ALL'>(12); // 12 fills rows of 1, 2 or 3 cards with no empty slots
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [selectedPreviewImage, setSelectedPreviewImage] = useState<string | null>(null);
 
@@ -2310,11 +2310,12 @@ export const OrderProcessing: React.FC<OrderProcessingProps> = ({
                   }}
                   className="px-2 py-1.5 bg-white border rounded-md text-xs font-medium text-slate-800 cursor-pointer focus:outline-none"
                 >
-                  <option value="10">10 per page</option>
-                  <option value="25">25 per page</option>
-                  <option value="50">50 per page</option>
-                  <option value="100">100 per page</option>
-                  <option value="200">200 per page</option>
+                  {/* Multiples of 6, so pages fill every row whether the grid shows 1, 2 or 3 cards */}
+                  <option value="12">12 per page</option>
+                  <option value="24">24 per page</option>
+                  <option value="48">48 per page</option>
+                  <option value="96">96 per page</option>
+                  <option value="192">192 per page</option>
                   <option value="ALL">All entries</option>
                 </select>
               </label>
