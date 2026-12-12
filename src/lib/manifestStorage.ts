@@ -161,8 +161,68 @@ export function enrichManifestItems(items: ManifestItem[]): ManifestItem[] {
 
 let manifestCache: { raw: string | null; delRaw: string | null; catalog: unknown; value: OrderManifest[]; byId?: Map<string, OrderManifest> } | null = null;
 
+// The order list outgrew localStorage (about 5 MB per site, shared with the catalog and logs) around
+// 3,850 orders on 05-Dec-26: setItem failed quietly and every screen kept showing the last list that
+// fitted, so new orders never appeared. When the list does not fit, it now lives in memory (this is
+// what every screen reads) and is kept on disk in IndexedDB, which has no such small limit.
+let bigManifestJson: string | null = null;
+const MANIFEST_IDB = 'vms_manifest_cache';
+const MANIFEST_IDB_STORE = 'kv';
+
+function manifestIdb(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    try {
+      if (typeof indexedDB === 'undefined') return resolve(null);
+      const req = indexedDB.open(MANIFEST_IDB, 1);
+      req.onupgradeneeded = () => { req.result.createObjectStore(MANIFEST_IDB_STORE); };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+}
+
+async function manifestIdbPut(json: string | null): Promise<void> {
+  const db = await manifestIdb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(MANIFEST_IDB_STORE, 'readwrite');
+      if (json === null) tx.objectStore(MANIFEST_IDB_STORE).delete('manifests');
+      else tx.objectStore(MANIFEST_IDB_STORE).put({ json, savedAt: Date.now() }, 'manifests');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch { resolve(); }
+  });
+  db.close();
+}
+
+/** On start: if the list was too big for localStorage last time, load the copy kept in IndexedDB. */
+export const manifestStoreReady: Promise<void> = (async () => {
+  try {
+    if (typeof localStorage === 'undefined' || localStorage.getItem(STORAGE_KEY_MANIFESTS)) return;
+    const db = await manifestIdb();
+    if (!db) return;
+    const rec = await new Promise<any>((resolve) => {
+      try {
+        const req = db.transaction(MANIFEST_IDB_STORE, 'readonly').objectStore(MANIFEST_IDB_STORE).get('manifests');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch { resolve(null); }
+    });
+    db.close();
+    if (rec && typeof rec.json === 'string' && bigManifestJson === null && !localStorage.getItem(STORAGE_KEY_MANIFESTS)) {
+      bigManifestJson = rec.json;
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('vms_manifests_updated', { detail: { count: -1 } }));
+    }
+  } catch {}
+})();
+
+function manifestRaw(): string | null {
+  return bigManifestJson !== null ? bigManifestJson : localStorage.getItem(STORAGE_KEY_MANIFESTS);
+}
+
 function cachedManifests() {
-  const raw = localStorage.getItem(STORAGE_KEY_MANIFESTS);
+  const raw = manifestRaw();
   const delRaw = localStorage.getItem(STORAGE_KEY_DELETED_MANIFESTS);
   const catalog = cachedCatalog();
   if (!manifestCache || manifestCache.raw !== raw || manifestCache.delRaw !== delRaw || manifestCache.catalog !== catalog) {
@@ -177,7 +237,7 @@ export function getStoredManifests(): OrderManifest[] {
 
 function readStoredManifests(): OrderManifest[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_MANIFESTS);
+    const raw = manifestRaw();
     // No demo orders: a new station starts empty and fills from the Google Sheet.
     if (!raw) return [];
     const parsed = JSON.parse(raw);
@@ -217,7 +277,22 @@ export function saveStoredManifests(manifests: OrderManifest[]): void {
       const id = mKey(m.orderId);
       return id && !deletedSet.has(id);
     });
-    localStorage.setItem(STORAGE_KEY_MANIFESTS, JSON.stringify(cleaned));
+    const json = JSON.stringify(cleaned);
+    let fitted = false;
+    try {
+      localStorage.setItem(STORAGE_KEY_MANIFESTS, json);
+      fitted = true;
+    } catch (e) {
+      // Too big for localStorage: drop the old (stale) copy there and keep the list in memory + IndexedDB.
+      try { localStorage.removeItem(STORAGE_KEY_MANIFESTS); } catch {}
+      if (bigManifestJson === null) console.warn('Order list is too big for localStorage; keeping it in IndexedDB instead.', e);
+    }
+    if (fitted) {
+      if (bigManifestJson !== null) { bigManifestJson = null; void manifestIdbPut(null); }
+    } else {
+      bigManifestJson = json;
+      void manifestIdbPut(json);
+    }
     window.dispatchEvent(new CustomEvent('vms_manifests_updated', { detail: { count: cleaned.length } }));
     if (manifestBroadcastChannel) {
       try {
