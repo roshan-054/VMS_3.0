@@ -3,108 +3,132 @@
 
 @variant dark (&:where(.dark, .dark *));
 
+/* IBM Plex Sans, self-hosted: one 45 KB variable file (latin, weights 100-700).
+   No third-party font request, nothing render-blocking; text shows in the
+   system font until it arrives. Licence: ./assets/fonts/OFL-IBM-Plex.txt */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 700;
+  src: url("./assets/fonts/ibm-plex-sans-latin-wght.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 /* =========================================================
-   VMS design system
-   Calm neutrals, white cards, clear tables and one primary
-   button style. Every Tailwind colour is remapped to a small
+   VMS design system ("Dispatch")
+   Taken from the packing table: shipping-label ink for text and
+   the primary button, label-stock grey for the canvas, an ink-navy
+   sidebar, and packing-tape amber used in one place only (the
+   marker on the page you are on). Calm neutrals, white cards,
+   clear tables and one primary button style. Every Tailwind colour is remapped to a small
    set of scales in ./theme/palette.css, so components keep
    their class names and both themes come from these tokens.
    ========================================================= */
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   /* Order IDs, timestamps and sizes read better in the UI font. */
-  --font-mono: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
-  --font-weight-bold: 650;
+  --font-weight-bold: 600;
   --font-weight-extrabold: 700;
   --font-weight-black: 700;
 
-  --tracking-tight: -0.01em;
+  --tracking-tight: -0.015em;
   --tracking-wide: 0.01em;
   --tracking-wider: 0.02em;
   --tracking-widest: 0.04em;
 
+  /* Radius steps by role: controls 6-8px, tiles 8-10px, page cards 12px. */
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 10px;
   --radius-2xl: 12px;
-  --radius-3xl: 14px;
+  --radius-3xl: 12px;
 
-  --shadow-2xs: 0 1px 0 0 rgb(26 26 26 / 0.05);
-  --shadow-xs: 0 1px 0 0 rgb(26 26 26 / 0.07);
-  --shadow-sm: 0 1px 0 0 rgb(26 26 26 / 0.07), 0 1px 2px 0 rgb(26 26 26 / 0.04);
-  --shadow-md: 0 2px 4px -1px rgb(26 26 26 / 0.08), 0 1px 0 0 rgb(26 26 26 / 0.06);
-  --shadow-lg: 0 4px 12px -2px rgb(26 26 26 / 0.12);
-  --shadow-xl: 0 8px 24px -4px rgb(26 26 26 / 0.16);
-  --shadow-2xl: 0 16px 40px -8px rgb(26 26 26 / 0.24);
-  --inset-shadow-sm: inset 0 1px 2px rgb(26 26 26 / 0.06);
+  /* Shadows are tinted with label ink, not flat grey. */
+  --shadow-2xs: 0 1px 0 0 rgb(23 32 43 / 0.05);
+  --shadow-xs: 0 1px 0 0 rgb(23 32 43 / 0.08);
+  --shadow-sm: 0 1px 0 0 rgb(23 32 43 / 0.06), 0 1px 3px 0 rgb(23 32 43 / 0.06);
+  --shadow-md: 0 2px 6px -1px rgb(23 32 43 / 0.09), 0 1px 0 0 rgb(23 32 43 / 0.06);
+  --shadow-lg: 0 6px 16px -4px rgb(23 32 43 / 0.14);
+  --shadow-xl: 0 12px 28px -6px rgb(23 32 43 / 0.18);
+  --shadow-2xl: 0 20px 44px -10px rgb(23 32 43 / 0.28);
+  --inset-shadow-sm: inset 0 1px 2px rgb(23 32 43 / 0.07);
 }
 
 /* ---------- Semantic tokens ---------- */
 :root {
-  --ui-bg: #f1f1f1;
+  --ui-bg: #eef0f3;
   --ui-surface: #ffffff;
-  --ui-surface-subdued: #f7f7f7;
-  --ui-surface-hover: #f7f7f7;
-  --ui-border: #e3e3e3;
-  --ui-border-strong: #cccccc;
-  --ui-text: #303030;
-  --ui-text-secondary: #616161;
-  --ui-island: #1a1a1a;
+  --ui-surface-subdued: #f6f7f9;
+  --ui-surface-hover: #f3f5f8;
+  --ui-border: #e0e4e9;
+  --ui-border-strong: #c8ced6;
+  --ui-text: #17202b;
+  --ui-text-secondary: #576170;
+  --ui-island: #121a24;
 
-  --ui-nav-bg: #ebebeb;
-  --ui-nav-hover: #e3e3e3;
-  --ui-nav-active: #fafafa;
+  /* Sidebar: ink-navy panel, packing-tape amber marks the open page. */
+  --ui-nav-bg: #17202b;
+  --ui-nav-hover: #222c39;
+  --ui-nav-active: #2a3646;
+  --ui-nav-border: #263140;
+  --ui-nav-text: #c1c8d2;
+  --ui-nav-text-strong: #f3f5f8;
+  --ui-nav-muted: #8590a0;
+  --ui-tape: #f2a516;
 
-  --ui-primary: #303030;
-  --ui-primary-hover: #1a1a1a;
+  --ui-primary: #1d2a3a;
+  --ui-primary-hover: #0f1823;
   --ui-on-primary: #ffffff;
-  --ui-primary-bevel: inset 0 1px 0 0 rgb(255 255 255 / 0.2), inset 0 -1px 0 0 rgb(0 0 0 / 0.5), 0 1px 0 0 rgb(0 0 0 / 0.1);
+  --ui-primary-bevel: inset 0 1px 0 0 rgb(255 255 255 / 0.14), inset 0 -1px 0 0 rgb(0 0 0 / 0.45), 0 1px 2px 0 rgb(23 32 43 / 0.18);
 
-  --ui-input-bg: #fdfdfd;
-  --ui-input-border: #c9c9c9;
-  --ui-input-border-hover: #8a8a8a;
-  --ui-focus: #005bd3;
+  --ui-input-bg: #ffffff;
+  --ui-input-border: #c3cad3;
+  --ui-input-border-hover: #8590a0;
+  --ui-focus: #1f5fd6;
 
-  --ui-card-shadow: 0 1px 0 0 rgb(26 26 26 / 0.07);
+  --ui-card-shadow: 0 1px 0 0 rgb(23 32 43 / 0.05), 0 1px 3px 0 rgb(23 32 43 / 0.05);
   /* Detail tiles inside a white card or modal (info boxes, product rows). */
-  --ui-tile-bg: #f2f2f2;
-  --ui-tile-border: #c4c4c4;
-  --ui-tile-shadow: 0 1px 2px 0 rgb(26 26 26 / 0.06);
+  --ui-tile-bg: #f2f4f7;
+  --ui-tile-border: #c3cad3;
+  --ui-tile-shadow: 0 1px 2px 0 rgb(23 32 43 / 0.06);
   color-scheme: light;
 }
 
 html.dark {
-  --ui-bg: #141414;
-  --ui-surface: #1f1f1f;
-  --ui-surface-subdued: #262626;
-  --ui-surface-hover: #2a2a2a;
-  --ui-border: #333333;
-  --ui-border-strong: #454545;
-  --ui-text: #e6e6e6;
-  --ui-text-secondary: #a3a3a3;
-  --ui-island: #0f0f0f;
+  --ui-bg: #0e131a;
+  --ui-surface: #161d27;
+  --ui-surface-subdued: #1b2330;
+  --ui-surface-hover: #1f2835;
+  --ui-border: #28313f;
+  --ui-border-strong: #384353;
+  --ui-text: #e2e6ec;
+  --ui-text-secondary: #9ea8b6;
+  --ui-island: #0a0e14;
 
-  --ui-nav-bg: #1a1a1a;
-  --ui-nav-hover: #262626;
-  --ui-nav-active: #2e2e2e;
+  --ui-nav-bg: #0a0f15;
+  --ui-nav-hover: #161d27;
+  --ui-nav-active: #1d2633;
+  --ui-nav-border: #1d2531;
 
-  --ui-primary: #ededed;
+  --ui-primary: #e8ecf1;
   --ui-primary-hover: #ffffff;
-  --ui-on-primary: #1a1a1a;
+  --ui-on-primary: #17202b;
   --ui-primary-bevel: inset 0 -1px 0 0 rgb(0 0 0 / 0.25), 0 1px 0 0 rgb(0 0 0 / 0.4);
 
-  --ui-input-bg: #181818;
-  --ui-input-border: #454545;
-  --ui-input-border-hover: #6b6b6b;
-  --ui-focus: #5a95ee;
+  --ui-input-bg: #111821;
+  --ui-input-border: #384353;
+  --ui-input-border-hover: #5d6979;
+  --ui-focus: #6aa0f0;
 
-  --ui-card-shadow: 0 0 0 1px rgb(255 255 255 / 0.02), 0 1px 0 0 rgb(0 0 0 / 0.5);
-  --ui-tile-bg: #2a2a2a;
-  --ui-tile-border: #4d4d4d;
+  --ui-card-shadow: 0 0 0 1px rgb(255 255 255 / 0.015), 0 1px 0 0 rgb(0 0 0 / 0.5);
+  --ui-tile-bg: #1f2835;
+  --ui-tile-border: #3a4556;
   --ui-tile-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.35);
   color-scheme: dark;
 }
@@ -117,7 +141,10 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-feature-settings: "cv11", "ss01";
+  text-rendering: optimizeLegibility;
+}
+h1, h2, h3 {
+  letter-spacing: -0.015em;
 }
 
 /* Real code (Apps Script source, JSON, logs) keeps a monospace font. */
@@ -241,7 +268,7 @@ button[class*="bg-gradient-"][class*="from-blue-600"]:not(:disabled):hover {
   }
   input::placeholder,
   textarea::placeholder {
-    color: #8a8a8a;
+    color: #8590a0;
     font-family: var(--font-sans);
   }
   input[type="checkbox"],
@@ -270,48 +297,84 @@ button[class*="bg-gradient-"][class*="from-blue-600"]:not(:disabled):hover {
   }
 }
 
-/* ---------- App shell: sidebar ---------- */
+/* ---------- App shell: sidebar ----------
+   Ink-navy panel in both themes. Its neutral colour scale is swapped in
+   palette.css, so text-slate-* inside reads light on navy. */
 #app-left-sidebar {
   background-color: var(--ui-nav-bg);
-  border-color: var(--ui-border);
+  border-color: var(--ui-nav-border);
+  color: var(--ui-nav-text);
 }
 #app-left-sidebar > div,
 #app-left-sidebar nav > div {
-  border-color: transparent;
+  border-color: var(--ui-nav-border);
   background-color: transparent;
 }
+#app-left-sidebar #sidebar-logo-fallback,
+#app-left-sidebar img[alt="App Logo"] {
+  background-color: var(--ui-tape);
+  color: #17202b;
+  border-color: transparent;
+  box-shadow: inset 0 -2px 0 0 rgb(0 0 0 / 0.18);
+}
+#app-left-sidebar img[alt="App Logo"] {
+  background-color: #ffffff;
+}
 #left-sidebar-navigation > button {
+  position: relative;
   border-radius: 8px;
-  padding-top: 0.45rem;
-  padding-bottom: 0.45rem;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
   font-size: 13px;
-  font-weight: 550;
-  color: var(--ui-text);
+  font-weight: 500;
+  color: var(--ui-nav-text);
   background-color: transparent;
   box-shadow: none;
 }
 #left-sidebar-navigation > button:hover {
   background-color: var(--ui-nav-hover);
+  color: var(--ui-nav-text-strong);
 }
 #left-sidebar-navigation > button svg {
-  color: var(--ui-text-secondary);
+  color: var(--ui-nav-muted);
 }
 #left-sidebar-navigation > button[class~="bg-blue-600"] {
   background-color: var(--ui-nav-active);
-  color: var(--ui-text);
-  font-weight: 650;
-  box-shadow: 0 1px 0 0 rgb(26 26 26 / 0.07), 0 0 0 1px var(--ui-border);
+  color: var(--ui-nav-text-strong);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.04);
+}
+/* The open page gets a strip of packing tape on its left edge. */
+#left-sidebar-navigation > button[class~="bg-blue-600"]::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: 6px;
+  bottom: 6px;
+  width: 4px;
+  border-radius: 0 3px 3px 0;
+  background-color: var(--ui-tape);
 }
 #left-sidebar-navigation > button[class~="bg-blue-600"] svg {
-  color: var(--ui-text);
+  color: var(--ui-tape);
+}
+#left-sidebar-navigation > button[class~="bg-blue-600"] svg.lucide-chevron-right {
+  display: none;
+}
+#left-sidebar-navigation > button :is([class~="bg-white"], [class~="bg-blue-100"]) {
+  background-color: var(--ui-nav-active);
+  color: var(--ui-nav-text-strong);
+  font-variant-numeric: tabular-nums;
 }
 #left-sidebar-navigation > button[class~="bg-blue-600"] [class~="bg-white"] {
-  background-color: var(--ui-primary);
-  color: var(--ui-on-primary);
+  background-color: rgb(255 255 255 / 0.12);
 }
-#left-sidebar-navigation > button [class~="bg-blue-100"] {
-  background-color: var(--color-slate-200);
-  color: var(--ui-text);
+#app-left-sidebar #footer-settings-btn[class*="bg-blue-50"] {
+  color: var(--ui-tape);
+  background-color: var(--ui-nav-active);
+}
+#app-left-sidebar button:focus-visible {
+  outline-color: var(--ui-tape);
 }
 /* Page-title and stat icon tiles: calm dark tile instead of bright blue. */
 div:is([class~="bg-blue-600"], [class~="bg-indigo-600"], [class~="bg-violet-600"])[class*="rounded-"][class*="justify-center"][class*="w-"] {
@@ -321,9 +384,10 @@ div:is([class~="bg-blue-600"], [class~="bg-indigo-600"], [class~="bg-violet-600"
 div:is([class~="bg-blue-600"], [class~="bg-indigo-600"], [class~="bg-violet-600"])[class*="rounded-"][class*="justify-center"][class*="w-"] .text-white {
   color: inherit;
 }
-#sidebar-logo-fallback {
-  background-color: var(--ui-primary);
-  color: var(--ui-on-primary);
+#mobile-logo-fallback,
+#auth-logo-fallback {
+  background-color: var(--ui-tape);
+  color: #17202b;
 }
 
 /* ---------- Misc ---------- */

@@ -13,9 +13,12 @@ FAM={
  'warning': ['#fff8ec','#ffefd2','#ffdfa6','#ffc96b','#f5ad2e','#e8960e','#b97500','#8a5900','#6b4500','#4f3300','#3a2800'],
  'critical':['#fff4f3','#fee5e3','#fdcbc6','#fba398','#f6705f','#ef4d2f','#d0301a','#b02510','#8e1f0b','#6f1a0b','#440f05'],
 }
-NEUTRAL_L=['#f7f7f7','#f1f1f1','#e3e3e3','#cccccc','#767676','#616161','#4a4a4a','#383838','#2a2a2a','#1a1a1a','#0d0d0d']
-NEUTRAL_ISLAND=['#f7f7f7','#f1f1f1','#e3e3e3','#cccccc','#a3a3a3','#8c8c8c','#616161','#383838','#2a2a2a','#1a1a1a','#0d0d0d']
-NEUTRAL_D=['#262626','#141414','#333333','#454545','#8a8a8a','#a3a3a3','#bdbdbd','#d4d4d4','#e6e6e6','#f2f2f2','#fafafa']
+# Neutrals carry a faint shipping-label ink (navy) tint instead of pure grey.
+NEUTRAL_L=['#f6f7f9','#eef0f3','#e0e4e9','#c8ced6','#6b7584','#576170','#434c59','#323a46','#242c37','#17202b','#0c1219']
+NEUTRAL_ISLAND=['#f6f7f9','#eef0f3','#e0e4e9','#c8ced6','#9aa3b0','#858e9b','#59626f','#323a46','#242c37','#17202b','#0c1219']
+NEUTRAL_D=['#1b2330','#0e131a','#28313f','#384353','#8792a2','#9ea8b6','#b9c1cc','#d0d6de','#e2e6ec','#f0f2f5','#f8f9fb']
+# Sidebar: an ink-navy panel in both themes (light text on dark).
+NEUTRAL_NAV=['#1c2532','#243041','#2c3848','#3b4859','#8590a0','#9da7b5','#c1c8d2','#d5dae1','#e5e8ed','#f3f5f8','#ffffff']
 MAP={'slate':'neutral','gray':'neutral','zinc':'neutral','neutral':'neutral','stone':'neutral',
  'blue':'accent','indigo':'accent','violet':'accent',
  'purple':'magic','fuchsia':'magic','pink':'magic',
@@ -71,5 +74,12 @@ for n,f in MAP.items():
 keep += fill('bg-black') + ['[class*="bg-gradient-"][class*="text-white"]', '[class*=" bg-["]', '[class^="bg-["]', '[style*="background"]']
 w('/* ...but white text on coloured or dark fills stays white. */')
 w('html.dark :is('+',\n  '.join(keep)+') { --color-white: #ffffff; }')
+w('/* Sidebar keeps its ink-navy scale in light and night mode. */')
+w('#app-left-sidebar, #app-left-sidebar '+WHITE+' {')
+for name,fam in MAP.items():
+    if fam!='neutral': continue
+    w('  '+' '.join(f'--color-{name}-{s}: {v};' for s,v in zip(STEPS,NEUTRAL_NAV)))
+w('  --color-white: var(--ui-nav-bg);')
+w('}')
 w('html.dark :is('+','.join(f'[class~="bg-{n}-{s}"]' for n in ['slate','gray'] for s in [700,800,900,950])+') { background-color: var(--ui-island); }')
 sys.stdout.write('\n'.join(out)+'\n')
