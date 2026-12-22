@@ -97,7 +97,7 @@ function createRuntime({ users = [] } = {}) {
     SpreadsheetApp: new Proxy({ getActiveSpreadsheet: () => spreadsheet, openById: () => spreadsheet }, sheetHandler),
     PropertiesService: { getScriptProperties: () => scriptProperties },
     CacheService: { getScriptCache: () => scriptCache },
-    LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }), getUserLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
     ContentService: {
       MimeType: { JSON: 'json', JAVASCRIPT: 'js' },
       createTextOutput: (text) => ({ text, setMimeType() { return this; } }),

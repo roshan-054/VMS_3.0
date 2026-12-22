@@ -96,6 +96,7 @@ test('Supabase sync with the Google Sheet', async (t) => {
 
   // --- sign-in is copied to Supabase
   const login = rt.call('login', { email: 'admin@vms.test', password: 'Secret123!' });
+  rt.call('getMyAccess', { token: login.token }); // copied with the first request, not while signing in
   const me = await rpc(sb, 'vms_whoami', { p_token: login.token });
   assert.equal(me.email, 'admin@vms.test');
   assert.equal(me.role, 'Super Admin');

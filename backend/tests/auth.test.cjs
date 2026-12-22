@@ -153,7 +153,8 @@ test('expired sessions are pruned from Script Properties on the next login', () 
   rt.props.set('SESS_stale', JSON.stringify({ user: { email: 'a' }, exp: Date.now() - 5 }));
   rt.props.set('SESS_legacy', JSON.stringify({ email: 'b', role: 'Admin' }));
   rt.props.set('UPLOAD_keep', '{}');
-  login(rt, 'pat@example.com', 'PackerPass1');
+  const { token } = login(rt, 'pat@example.com', 'PackerPass1');
+  rt.call('getMyAccess', { token }); // the clean-up runs with the first request, not while signing in
   assert.equal(rt.props.has('SESS_stale'), false);
   assert.equal(rt.props.has('SESS_legacy'), false);
   assert.equal(rt.props.has('UPLOAD_keep'), true, 'non-session properties must be left alone');

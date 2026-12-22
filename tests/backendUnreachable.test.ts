@@ -127,3 +127,21 @@ test('sign-in: one dropped request is retried by itself, but only once', async (
   assert.equal((await requestAppsScript('login', payload, nextUrl())).success, true);
   assert.equal(posts, 2);
 });
+
+test('firstAnswer: a held-back request gets a second copy, a quick one does not', async () => {
+  const { firstAnswer } = await import('../src/lib/api.ts');
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  let sent = 0;
+  assert.equal(await firstAnswer(async () => { const n = ++sent; await wait(n === 1 ? 400 : 10); return n; }, 40), 2);
+  assert.equal(sent, 2);
+  sent = 0;
+  assert.equal(await firstAnswer(async () => ++sent, 40), 1);
+  await wait(70);
+  assert.equal(sent, 1);
+  sent = 0;
+  await assert.rejects(firstAnswer(async () => { sent++; throw new Error('down'); }, 40), /down/);
+  await wait(70);
+  assert.equal(sent, 1, 'a failure is reported at once, without a second copy');
+  sent = 0;
+  assert.equal(await firstAnswer(async () => { if (++sent === 1) { await wait(60); throw new Error('lost'); } await wait(60); return 'ok'; }, 20), 'ok');
+});

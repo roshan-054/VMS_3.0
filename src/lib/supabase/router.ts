@@ -9,7 +9,7 @@
  * know yet, a feature that needs Google Drive) it returns null and the request goes to Apps
  * Script exactly as before, so nothing stops working.
  */
-import { getSupabaseConfig, isSupabaseOffHere, sbRpc, SupabaseError } from './client';
+import { getSupabaseConfig, isSupabaseOffHere, sbRpc, SupabaseError, copySessionToSupabase, forgetSessionCopies } from './client';
 import { EngineUnsupported, loadCodeGsFactory, runEngine, type RowOp } from './gasEngine';
 import { replica } from './replica';
 import type { ReplicaRow } from './cells';
@@ -65,7 +65,6 @@ export function isSupabaseAction(action: string): boolean {
 // After a failure, use Apps Script for a while before trying Supabase again.
 let pauseUntil = 0;
 let pauseReason = '';
-const sessionFixed = new Set<string>();
 const FRESH_MS = 1500;
 const FIRST_LOAD_WAIT_MS = 5000;
 
@@ -126,11 +125,9 @@ async function ensureFresh(token: string, gas: GasCall): Promise<boolean> {
   try {
     return await attempt();
   } catch (e) {
-    if (e instanceof SupabaseError && e.kind === 'auth' && !sessionFixed.has(token)) {
+    if (e instanceof SupabaseError && e.kind === 'auth') {
       // Signed in before Supabase was set up (or the copy expired): ask Apps Script to copy it.
-      sessionFixed.add(token);
-      const r = await gas('supabaseSession', {}, 20000).catch(() => null);
-      if (r && r.success) return attempt();
+      if (await copySessionToSupabase(token, () => gas('supabaseSession', { token }, 20000))) return attempt();
     }
     throw e;
   }
@@ -223,6 +220,6 @@ export async function trySupabase(action: string, payload: Record<string, any>, 
 /** Forget this station's copy (sign out / other database). */
 export async function resetSupabaseCopy(): Promise<void> {
   await replica.clearSaved();
-  sessionFixed.clear();
+  forgetSessionCopies();
   pauseUntil = 0;
 }
