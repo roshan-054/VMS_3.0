@@ -11,6 +11,7 @@ import {
   syncAllLocalUsers,
   deleteLocalUserByEmail,
   rememberOfflineCredential,
+  isLocalSessionToken,
 } from './localAuth';
 
 export interface ApiResponse<T = any> {
@@ -23,7 +24,18 @@ export interface ApiResponse<T = any> {
 export const SESSION_EXPIRED_EVENT = 'ops_session_expired';
 
 let lastSessionExpiredNotice = 0;
-function notifySessionExpired(message: string) {
+/** The backend is reachable again after an offline sign-in, which it cannot accept. */
+export const OFFLINE_SESSION_ENDED_MESSAGE =
+  'VMS is back online. You were signed in offline, so please sign in once more.';
+export const SESSION_EXPIRED_MESSAGE =
+  'Your sign-in has expired (it lasts 24 hours). Please sign in again.';
+
+function notifySessionExpired(serverMessage: string, rejectedToken: string) {
+  // A late reply to a request sent with an older token must not end the sign-in made since then.
+  if (getStoredToken() !== rejectedToken) return;
+  const message = isLocalSessionToken(rejectedToken)
+    ? OFFLINE_SESSION_ENDED_MESSAGE
+    : /session has expired/i.test(serverMessage) ? SESSION_EXPIRED_MESSAGE : serverMessage;
   setStoredToken('');
   const now = Date.now();
   // Many background loops may hit the same expired token at once; notify only once.
@@ -133,6 +145,10 @@ export const BACKEND_NO_NETWORK_MESSAGE =
 /** The backend answers a quick check, so only this one request was lost. */
 export const BACKEND_REQUEST_DROPPED_MESSAGE =
   'The backend is online, but Google dropped this request. Try again.';
+
+/** The backend answers a quick check but did not finish the sign-in in time. */
+export const LOGIN_TOO_SLOW_MESSAGE =
+  'The VMS server is online but took too long to sign you in. Please try again.';
 
 /** Fired on window when the app finds that the script's Google permission needs renewing. */
 export const BACKEND_PERMISSION_EVENT = 'vms_backend_permission';
@@ -355,7 +371,7 @@ export async function requestAppsScript<T = any>(
       if ((data as any).code === 'AUTH_REQUIRED') {
         // Backend rejected the session token: sign the workstation out so the user logs in again.
         // Only sign out if we actually sent a session (background loops can run before login).
-        if (!isAuthAction && token) notifySessionExpired(errMsg);
+        if (!isAuthAction && token) notifySessionExpired(errMsg, token);
         const authErr: any = new Error(errMsg);
         authErr.code = 'AUTH_REQUIRED';
         throw authErr;
@@ -409,6 +425,13 @@ export async function requestAppsScript<T = any>(
 
     if (isAuthAction && isConnectionIssue) {
       if (action === 'login') {
+        // Offline sign-in is only for when the backend really is out of reach. If it is up and only
+        // this request failed, an offline session would be rejected by the very next request and
+        // the person would be thrown out again seconds after signing in.
+        if (remoteError?.diagnosis === 'ok') throw remoteError;
+        if (!remoteError?.diagnosis && (await diagnoseBackend(url)) === 'ok') {
+          throw new Error(LOGIN_TOO_SLOW_MESSAGE);
+        }
         try {
           return (await localLogin(
             payload.email || payload.userId || payload.identifier,
