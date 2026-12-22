@@ -363,7 +363,9 @@ export async function clearUserCache(): Promise<{ count: number; message: string
     const all = await dbGetAllQueue();
     const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
     for (const item of all) {
-      if (item.status === 'completed' && item.createdAt < oneDayAgo) {
+      // Keep the local copy until the file in Drive was confirmed to be complete (3 days at most).
+      const confirmed = item.driveChecked || item.createdAt < oneDayAgo - 2 * 24 * 60 * 60 * 1000;
+      if (item.status === 'completed' && item.createdAt < oneDayAgo && confirmed) {
         await dbDeleteQueueItem(item.id);
         removedCount++;
       }

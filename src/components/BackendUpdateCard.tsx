@@ -13,7 +13,9 @@ interface Status {
   live: { sha: string; updatedAt: string; updatedBy: string; version: number | null; previousVersion: number | null };
   latest: { sha: string; bytes: number } | null;
   latestError?: string;
-  api: { ready: boolean; error: string; help: string };
+  api: { ready: boolean; error: string; help: string; code?: string };
+  /** Outside calls the backend made since 00:00 UTC, by purpose (approximate). */
+  usage?: { total: number; by: Record<string, number>; limited: boolean };
   upToDate: boolean;
 }
 
@@ -24,6 +26,19 @@ const MAINTENANCE: { action: string; label: string; detail: string }[] = [
   { action: 'repairPlaybackUrls', label: 'Repair video playback links', detail: 'Rebuilds the playback link from the Drive file ID where it is missing or wrong.' },
   { action: 'applyConditionalFormatting', label: 'Refresh duplicate highlighting', detail: 'Re-applies the red highlight for repeated Order IDs and tidies file sizes.' },
 ];
+
+const USAGE_LABELS: Record<string, string> = {
+  uploads: 'Video uploads',
+  playback: 'Video playback',
+  supabase: 'Supabase copy',
+  shopify: 'Shopify sync',
+  backend: 'Backend updates',
+  cleanup: 'Deleting videos',
+};
+
+/** Google stops the backend's outside calls for the day once its allowance is used up. */
+const isDailyLimit = (api: Status['api']) =>
+  api.code === 'GOOGLE_DAILY_LIMIT' || /too many times for one day/i.test(api.error || '');
 
 const card = 'bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4';
 const btn = 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold disabled:opacity-50 cursor-pointer';
@@ -102,12 +117,14 @@ export const BackendUpdateCard: React.FC<Props> = ({ onShowToast }) => {
   };
 
   const live = status?.live;
+  const dailyLimit = !!status && !status.api.ready && isDailyLimit(status.api);
+  const usage = (Object.entries(status?.usage?.by || {}) as [string, number][]).sort((a, b) => b[1] - a[1]);
   const pill = oldBackend
     ? { text: 'Needs one manual update', cls: 'bg-amber-100 text-amber-800' }
     : !status
       ? null
       : !status.api.ready
-        ? { text: 'Setup needed', cls: 'bg-amber-100 text-amber-800' }
+        ? { text: dailyLimit ? 'Daily limit reached' : 'Setup needed', cls: 'bg-amber-100 text-amber-800' }
       : status.upToDate
         ? { text: 'Up to date', cls: 'bg-emerald-100 text-emerald-800' }
         : status.latest
@@ -154,9 +171,37 @@ export const BackendUpdateCard: React.FC<Props> = ({ onShowToast }) => {
         <div id="backend-update-api-help" className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <div>
-            <div className="font-semibold">One-time setup needed before this button works.</div>
-            <div className="mt-1">{status.api.help || status.api.error}</div>
+            {dailyLimit ? (
+              <>
+                <div className="font-semibold">Google's daily limit for this backend is used up.</div>
+                <div className="mt-1">
+                  Nothing needs to be set up. Google allows a fixed number of outside calls per day and frees them up within
+                  24 hours. Press Check later; when this notice is gone, the update button works again. Videos that cannot
+                  upload meanwhile stay on the packing station and upload by themselves.
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-semibold">One-time setup needed before this button works.</div>
+                <div className="mt-1">{status.api.help || status.api.error}</div>
+              </>
+            )}
           </div>
+        </div>
+      )}
+
+      {usage.length > 0 && (
+        <div id="backend-usage" className="rounded-xl bg-slate-50 border border-slate-100 p-3 text-xs">
+          <div className="text-slate-500 font-semibold">Outside calls counted today (about {(status?.usage?.total || 0).toLocaleString('en-IN')})</div>
+          <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-slate-800">
+            {usage.map(([kind, n]) => (
+              <li key={kind} className="flex justify-between gap-3">
+                <span>{USAGE_LABELS[kind] || kind}</span>
+                <span className="font-mono">{Number(n).toLocaleString('en-IN')}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 text-[11px] text-slate-500">Google allows 20,000 a day on a Gmail account and 100,000 on Google Workspace. The count starts again at 5:30 AM India time.</div>
         </div>
       )}
 
