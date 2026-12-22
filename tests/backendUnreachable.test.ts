@@ -93,3 +93,37 @@ test('a working backend is still reported online', async () => {
   const res = await checkBackendHealth(URL_);
   assert.equal(res.online, true);
 });
+
+// The sign-in page used to answer every failure with "The server cannot be reached. Offline
+// sign-in only works for...", which hid the one thing the person could act on.
+for (const action of ['login', 'signup']) {
+  test(`${action} on a new device gives the real reason the server did not answer`, async () => {
+    const payload = { email: 'new.person@example.com', password: 'Example-Pass-1' };
+    (globalThis as any).fetch = expiredGoogle;
+    await assert.rejects(requestAppsScript(action, payload, nextUrl()), { message: BACKEND_PERMISSION_MESSAGE });
+
+    (globalThis as any).fetch = async () => { throw new TypeError('Failed to fetch'); };
+    await assert.rejects(requestAppsScript(action, payload, nextUrl()), { message: BACKEND_NO_NETWORK_MESSAGE });
+
+    (globalThis as any).fetch = async () => { throw new DOMException('aborted', 'AbortError'); };
+    await assert.rejects(requestAppsScript(action, payload, nextUrl()), /timed out \(60s limit\)/);
+  });
+}
+
+test('sign-in: one dropped request is retried by itself, but only once', async () => {
+  const payload = { email: 'new.person@example.com', password: 'Example-Pass-1' };
+  let posts = 0;
+  const google = (failPosts: number) => async (_u: string, init: any = {}) => {
+    if (init.method !== 'POST') return new Response(JSON.stringify({ success: true }), { status: 200 });
+    if (++posts <= failPosts) throw new TypeError('Failed to fetch');
+    return new Response(JSON.stringify({ success: true, token: 't', user: { name: 'New', email: payload.email, role: 'User' } }), { status: 200 });
+  };
+  (globalThis as any).fetch = google(2);
+  await assert.rejects(requestAppsScript('login', payload, nextUrl()), { message: BACKEND_REQUEST_DROPPED_MESSAGE });
+  assert.equal(posts, 2);
+
+  posts = 0;
+  (globalThis as any).fetch = google(1);
+  assert.equal((await requestAppsScript('login', payload, nextUrl())).success, true);
+  assert.equal(posts, 2);
+});
