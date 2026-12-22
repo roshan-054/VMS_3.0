@@ -114,3 +114,22 @@ export function normalizeSupabaseUrl(raw: string): string {
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)) return '';
   return 'https://' + host;
 }
+
+const sessionCopies = new Map<string, Promise<boolean>>();
+
+/**
+ * Supabase does not know this sign-in yet (it is copied there just after signing in): ask Apps
+ * Script to copy it, once per token. Requests that run into this together share the one attempt.
+ */
+export function copySessionToSupabase(token: string, gas: () => Promise<any>): Promise<boolean> {
+  let copy = sessionCopies.get(token);
+  if (!copy) {
+    copy = gas().then((r) => !!(r && r.success), () => false);
+    sessionCopies.set(token, copy);
+  }
+  return copy;
+}
+
+export function forgetSessionCopies(): void {
+  sessionCopies.clear();
+}

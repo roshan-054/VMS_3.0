@@ -263,6 +263,27 @@ export async function diagnosedUnreachableError(url: string, cause?: any): Promi
   return backendUnreachableError(cause, diagnosis);
 }
 
+/**
+ * Google answers most requests in 1-2 s but now and then holds one back for much longer. If a
+ * sign-in has no answer after this long, a second copy is sent and the first answer wins.
+ */
+export const LOGIN_SECOND_TRY_MS = 3000;
+
+export function firstAnswer<T>(send: () => Promise<T>, secondTryAfterMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let open = 1;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const failed = (err: unknown) => {
+      if (--open > 0) return; // the other copy may still answer
+      clearTimeout(timer);
+      reject(err);
+    };
+    const answered = (value: T) => { clearTimeout(timer); resolve(value); };
+    timer = setTimeout(() => { open++; send().then(answered, failed); }, secondTryAfterMs);
+    send().then(answered, failed);
+  });
+}
+
 /** The original path: one request to the Apps Script web app. */
 export async function requestAppsScript<T = any>(
   action: string,
@@ -293,7 +314,7 @@ export async function requestAppsScript<T = any>(
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      response = await fetch(url, {
+      const send = () => fetch(url, {
         method: 'POST',
         mode: 'cors',
         redirect: 'follow',
@@ -304,6 +325,7 @@ export async function requestAppsScript<T = any>(
         },
         body,
       });
+      response = await (action === 'login' ? firstAnswer(send, LOGIN_SECOND_TRY_MS) : send());
     } catch (fetchErr: any) {
       lastFetchErr = fetchErr;
     }

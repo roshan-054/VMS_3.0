@@ -244,7 +244,8 @@ function ss_() {
   try {
     const active = SpreadsheetApp.getActiveSpreadsheet();
     if (active) {
-      props.setProperty('SPREADSHEET_ID', active.getId());
+      const activeId = active.getId();
+      if (props.getProperty('SPREADSHEET_ID') !== activeId) props.setProperty('SPREADSHEET_ID', activeId); // a write costs time on every request
       return active;
     }
   } catch (e) {
@@ -772,11 +773,118 @@ function newToken_(){return Utilities.getUuid()+'-'+Utilities.getUuid()}
 function saveSession_(user){
   const t=newToken_();
   const record=JSON.stringify({user:user, exp:Date.now()+CONFIG.SESSION_SECONDS*1000});
-  CacheService.getScriptCache().put('SESSION_'+t,record,CONFIG.SESSION_SECONDS);
-  PropertiesService.getScriptProperties().setProperty('SESS_'+t, record);
+  storeSession_(t,record);
   try { sbPutSession_(t, JSON.parse(record)); } catch (_) {}
   pruneExpiredSessions_();
   return t;
+}
+
+function storeSession_(token,record){
+  // CacheService keeps an entry for 6 hours at most; Script Properties hold it for the full session.
+  try{CacheService.getScriptCache().put('SESSION_'+token,record,Math.min(CONFIG.SESSION_SECONDS,21600))}catch(_){}
+  PropertiesService.getScriptProperties().setProperty('SESS_'+token,record);
+}
+
+function dropSession_(token){
+  try{CacheService.getScriptCache().remove('SESSION_'+token)}catch(_){}
+  try{PropertiesService.getScriptProperties().deleteProperty('SESS_'+token)}catch(_){}
+}
+
+/*
+ * Fast sign-in. The reply to "login" carries only what the person waits for: check the password,
+ * store the session. The slow rest (Security log row, Supabase copy, clean-up of old sessions) is
+ * done by the first request made with the new session, which the app sends in the background.
+ *
+ * After a successful sign-in the backend remembers a one-way fingerprint of that password with the
+ * account's role in Script Properties, so the next sign-in does not have to open the Google Sheet.
+ * The Sheet stays in charge: that first request checks the password and status against it before
+ * it returns anything, and ends the session if either was changed there in the meantime.
+ */
+const FAST_LOGIN_PREFIX_ = 'LOGIN_';
+function fastLoginProof_(email, passwordHash){return hash_('vms-login|'+normalize_(email)+'|'+passwordHash)}
+
+function savePendingSession_(user, identifier, passwordHash){
+  const t=newToken_();
+  storeSession_(t,JSON.stringify({
+    user:user, exp:Date.now()+CONFIG.SESSION_SECONDS*1000,
+    pending:{proof:fastLoginProof_(user.email,passwordHash), id:identifier, at:Date.now()}
+  }));
+  return t;
+}
+
+/** The remembered account for this ID and password, or null when the Sheet has to be read. */
+function fastLogin_(identifier, passwordHash){
+  try{
+    const raw=PropertiesService.getScriptProperties().getProperty(FAST_LOGIN_PREFIX_+identifier);
+    const rec=raw?JSON.parse(raw):null;
+    if(!rec||!rec.user||!rec.user.email||rec.proof!==fastLoginProof_(rec.user.email,passwordHash))return null;
+    return rec.user;
+  }catch(_){return null}
+}
+
+function forgetFastLogin_(email){
+  const wanted=normalize_(email);
+  if(!wanted)return;
+  try{
+    const props=PropertiesService.getScriptProperties(), all=props.getProperties();
+    Object.keys(all).forEach(function(k){
+      if(k.indexOf(FAST_LOGIN_PREFIX_)!==0)return;
+      let rec=null;
+      try{rec=JSON.parse(all[k])}catch(_){}
+      if(!rec||!rec.user||normalize_(rec.user.email)===wanted)props.deleteProperty(k);
+    });
+  }catch(_){}
+}
+
+function readSessionRecord_(token){
+  const raw=CacheService.getScriptCache().get('SESSION_'+token)||PropertiesService.getScriptProperties().getProperty('SESS_'+token);
+  try{return raw?JSON.parse(raw):null}catch(_){return null}
+}
+
+/** Completes a fast sign-in on its first request. Throws AUTH_REQUIRED when the Sheet disagrees. */
+function finishSignIn_(token){
+  token=String(token||'').trim();
+  if(!token)return;
+  let rec=readSessionRecord_(token);
+  if(!rec||!rec.pending)return;
+  // The app sends several requests at once after sign-in: one does this, the others wait for it.
+  let lock=null, locked=false;
+  try{lock=LockService.getUserLock();locked=lock.tryLock(15000)}catch(_){}
+  try{
+    rec=readSessionRecord_(token);
+    if(!rec) throw authError_();
+    if(!rec.pending)return;
+    let values=null;
+    try{values=sheet_(CONFIG.USERS_SHEET).getDataRange().getValues()}
+    catch(_){return} // Sheet not readable right now: stays pending, checked on the next request
+    const email=normalize_(rec.user.email);
+    let row=null;
+    for(let i=1;i<values.length;i++)if(normalize_(values[i][2])===email){row=values[i];break}
+    const stored=row?String(row[3]||'').trim():'';
+    const storedHash=/^[0-9a-f]{64}$/i.test(stored)?stored.toLowerCase():hash_(stored);
+    if(!row||!isApprovedStatus_(row[5])||fastLoginProof_(email,storedHash)!==rec.pending.proof){
+      dropSession_(token);
+      forgetFastLogin_(email);
+      securityLog_(email,'LOGIN','BLOCKED','Account or password changed in the Users sheet');
+      throw authError_('Your account or password was changed. Please sign in again.');
+    }
+    const pending=rec.pending, role=canonicalRole_(row[4]||'User');
+    const user={name:String(row[1]||'Packing Operator'), email:String(row[2]), role:role};
+    const clean={user:user, exp:rec.exp};
+    storeSession_(token,JSON.stringify(clean));
+    clearAccessCache_(email);
+    try{
+      PropertiesService.getScriptProperties().setProperty(FAST_LOGIN_PREFIX_+pending.id, JSON.stringify({
+        proof:pending.proof,
+        user:{name:user.name, email:user.email, role:role, permissions:effectivePermissions_(role,row[USERS_PERMISSIONS_COL_-1])}
+      }));
+    }catch(_){}
+    securityLog_(user.email,'LOGIN','SUCCESS','Authenticated',new Date(pending.at));
+    try{sbPutSession_(token,clean)}catch(_){}
+    pruneExpiredSessions_();
+  }finally{
+    if(locked)try{lock.releaseLock()}catch(_){}
+  }
 }
 
 function authError_(message){
@@ -973,6 +1081,7 @@ function liveAccess_(email){
  * account was removed or disabled, and refuses actions the user is not allowed to take.
  */
 function authorizeRequest_(action, token){
+  finishSignIn_(token);
   const user=session_(token);
   let access=null;
   try{access=liveAccess_(user.email)}catch(_){
@@ -1034,6 +1143,7 @@ function setUserPermissions_(p){
     ensurePermissionsHeader_(sh);
     sh.getRange(row+1,USERS_PERMISSIONS_COL_).setValue(stored);
     clearAccessCache_(target);
+    forgetFastLogin_(target);
     securityLog_(normalize_(me.email),'PERMISSIONS','SUCCESS','Updated '+target+': '+(stored||'role defaults'));
     return {success:true, email:target, permissions:effectivePermissions_(role,stored), customPermissions:!!stored};
   });
@@ -1051,8 +1161,8 @@ function pruneExpiredSessions_(){
   }catch(_){}
 }
 
-function securityLog_(email,action,result,details){
-  try{logAppend_(sheet_(CONFIG.SECURITY_LOG_SHEET), [new Date(),email,action,result,details||''])}catch(_){}
+function securityLog_(email,action,result,details,when){
+  try{logAppend_(sheet_(CONFIG.SECURITY_LOG_SHEET), [when||new Date(),email,action,result,details||''])}catch(_){}
 }
 
 /* ---------- User Authentication ---------- */
@@ -1063,6 +1173,10 @@ function login_(p){
   if(!email || !password) throw new Error('User ID / Email and password are required.');
 
   const wanted = hash_(password);
+  if (BLOCKED_DEFAULT_PASSWORDS.indexOf(password) === -1) {
+    const known = fastLogin_(email, wanted);
+    if (known) return { success: true, token: savePendingSession_({ name: known.name, email: known.email, role: known.role }, email, wanted), user: known };
+  }
   const sh = sheet_(CONFIG.USERS_SHEET);
   let values = sh.getDataRange().getValues();
 
@@ -1120,10 +1234,8 @@ function login_(p){
       email: String(values[i][2] || email),
       role: role
     };
-    clearAccessCache_(user.email);
-    securityLog_(user.email, 'LOGIN', 'SUCCESS', 'Authenticated');
     const out = { name: user.name, email: user.email, role: role, permissions: effectivePermissions_(role, values[i][USERS_PERMISSIONS_COL_ - 1]) };
-    return { success: true, token: saveSession_(user), user: out };
+    return { success: true, token: savePendingSession_(user, email, wanted), user: out };
   }
 
   securityLog_(email, 'LOGIN', 'FAILED', 'User not found: ' + rawIdentifier);
@@ -1159,6 +1271,7 @@ function signup_(p){
 
 function validateSession_(p){
   try{
+    finishSignIn_(p.token);
     const u=session_(p.token);
     let access=null;
     try{access=liveAccess_(u.email)}catch(_){access=undefined}
@@ -1240,6 +1353,7 @@ function adminManageUser_(p){
   sh.getRange(row,2,1,1).setValue(String(p.name||current[1]));
   sh.getRange(row,5,1,2).setValues([[role,status]]);
   clearAccessCache_(current[2]);
+  forgetFastLogin_(current[2]);
   // Role or approval changed: the user's fast-database sign-in is renewed from this Sheet on next use.
   if (String(current[4]||'')!==role || String(current[5]||'')!==status) sbDropSessions_(null, String(current[2]||''));
   return {success:true};
@@ -1250,7 +1364,9 @@ function adminResetPassword_(p){
   const row=Number(p.row),password=String(p.password||'');if(row<2||password.length<6)throw new Error('Invalid row or password.');
   const sh=sheet_(CONFIG.USERS_SHEET);
   if(isSuperAdminRole_(sh.getRange(row,5).getValue())&&!callerIsSuperAdmin_(p.token))throw new Error('Only the Super Admin can reset a Super Admin password.');
-  sh.getRange(row,4).setValue(hash_(password));return {success:true};
+  sh.getRange(row,4).setValue(hash_(password));
+  forgetFastLogin_(sh.getRange(row,3).getValue());
+  return {success:true};
 }
 
 function adminDeleteUser_(p){
@@ -1282,6 +1398,7 @@ function adminDeleteUser_(p){
 
   sh.deleteRow(row);
   clearAccessCache_(emailInSheet);
+  forgetFastLogin_(emailInSheet);
   sbDropSessions_(null, emailInSheet);
   return { success: true, email: emailInSheet };
 }

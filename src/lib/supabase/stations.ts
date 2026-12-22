@@ -6,10 +6,9 @@
  * not set up, not reachable or the database script is older, everything goes through Apps
  * Script as before.
  */
-import { getSupabaseConfig, isSupabaseOffHere, sbRpc, SupabaseError } from './client';
+import { getSupabaseConfig, isSupabaseOffHere, sbRpc, SupabaseError, copySessionToSupabase } from './client';
 
 let pauseUntil = 0;
-const sessionFixed = new Set<string>();
 
 export function stationSupabaseUsable(): boolean {
   return !!getSupabaseConfig() && !isSupabaseOffHere() && Date.now() >= pauseUntil;
@@ -22,10 +21,8 @@ async function call<T>(fn: string, args: Record<string, unknown>, token: string,
   try {
     return await sbRpc<T>(fn, { p_token: token, ...args }, { timeoutMs: 8000 });
   } catch (e) {
-    if (e instanceof SupabaseError && e.kind === 'auth' && !sessionFixed.has(token)) {
-      sessionFixed.add(token);
-      const r = await gas('supabaseSession', {}).catch(() => null);
-      if (r && r.success) return sbRpc<T>(fn, { p_token: token, ...args }, { timeoutMs: 8000 });
+    if (e instanceof SupabaseError && e.kind === 'auth') {
+      if (await copySessionToSupabase(token, () => gas('supabaseSession', { token }))) return sbRpc<T>(fn, { p_token: token, ...args }, { timeoutMs: 8000 });
     }
     throw e;
   }
