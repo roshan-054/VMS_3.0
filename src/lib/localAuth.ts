@@ -170,6 +170,9 @@ export function forgetOfflineCredential(email: string): void {
   writeOfflineCredentials(readOfflineCredentials().filter((c) => c.user.email.toLowerCase().trim() !== clean));
 }
 
+/** Error code of localLogin when this account has never signed in online on this device. */
+export const NO_OFFLINE_CREDENTIAL = 'NO_OFFLINE_CREDENTIAL';
+
 export async function localLogin(
   rawIdentifier: string,
   rawPassword: string
@@ -188,7 +191,11 @@ export async function localLogin(
 
   const offlineMsg =
     'The server cannot be reached. Offline sign-in only works for accounts that have signed in online on this device before.';
-  if (!cred) throw new Error(offlineMsg);
+  if (!cred) {
+    const err: any = new Error(offlineMsg);
+    err.code = NO_OFFLINE_CREDENTIAL;
+    throw err;
+  }
 
   const hash = await pbkdf2(password, cred.salt, cred.iterations || PBKDF2_ITERATIONS);
   if (!constantTimeEqual(hash, cred.hash)) {

@@ -5,6 +5,7 @@ import { trySupabase, isSupabaseAction } from './supabase/router';
 import { applySupabaseConfigFromBranding } from './supabase/client';
 import {
   localLogin,
+  NO_OFFLINE_CREDENTIAL,
   getLocalUsers,
   syncLocalUserWithRemote,
   syncAllLocalUsers,
@@ -41,6 +42,8 @@ function notifySessionExpired(message: string) {
  * "Session Created 0%" and later "Interrupted / Stale".
  */
 const ACTION_TIMEOUT_MS: Record<string, number> = {
+  login: 60000, // Apps Script can take 20-40 s to wake up; giving up earlier looked like a dead server
+  signup: 60000,
   uploadChunk: 300000,
   finishUpload: 120000,
   startUpload: 60000,
@@ -249,7 +252,8 @@ export async function requestAppsScript<T = any>(
   action: string,
   payload: Record<string, any> = {},
   customUrl?: string,
-  timeoutOverrideMs?: number
+  timeoutOverrideMs?: number,
+  isRetry = false
 ): Promise<ApiResponse<T>> {
   const url = customUrl || getStoredApiUrl();
   const token = payload.token !== undefined ? payload.token : getStoredToken();
@@ -293,7 +297,13 @@ export async function requestAppsScript<T = any>(
       if (lastFetchErr && lastFetchErr.name === 'AbortError') {
         throw new Error(`Request timed out (${Math.round(timeoutMs / 1000)}s limit). Google Apps Script may be waking up or slow.`);
       }
-      throw await diagnosedUnreachableError(url, lastFetchErr);
+      const unreachable: any = await diagnosedUnreachableError(url, lastFetchErr);
+      // Google sometimes drops a single request while the script is fine. Signing in is safe to
+      // repeat, so try once more before bothering the person.
+      if (action === 'login' && unreachable.diagnosis === 'ok' && !isRetry) {
+        return requestAppsScript<T>(action, payload, customUrl, timeoutOverrideMs, true);
+      }
+      throw unreachable;
     }
 
     let text: string;
@@ -399,12 +409,20 @@ export async function requestAppsScript<T = any>(
 
     if (isAuthAction && isConnectionIssue) {
       if (action === 'login') {
-        return (await localLogin(
-          payload.email || payload.userId || payload.identifier,
-          payload.password
-        )) as any;
+        try {
+          return (await localLogin(
+            payload.email || payload.userId || payload.identifier,
+            payload.password
+          )) as any;
+        } catch (offlineErr: any) {
+          // Offline sign-in was never possible here, so say why the server did not answer
+          // (expired Google permission, no network, slow script) instead of a generic message.
+          if (offlineErr?.code === NO_OFFLINE_CREDENTIAL) throw remoteError;
+          throw offlineErr;
+        }
       }
-      throw new Error('Creating an account needs a connection to the server. Please try again when you are online.');
+      // Sign-up cannot work offline either: keep the real reason.
+      throw remoteError;
     }
 
     // User directory is read-only offline. Changes to users must go to the server.
