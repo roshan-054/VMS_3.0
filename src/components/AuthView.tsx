@@ -23,12 +23,15 @@ import {
 import { User } from '../types';
 
 interface AuthViewProps {
+  /** Why the person was signed out, if the app did it. */
+  notice?: string | null;
   onLoginSuccess: (user: User) => void;
   onOpenSetup?: () => void;
   onShowToast: (msg: string, type: 'info' | 'success' | 'error') => void;
 }
 
 export const AuthView: React.FC<AuthViewProps> = ({
+  notice,
   onLoginSuccess,
   onOpenSetup,
   onShowToast,
@@ -214,6 +217,13 @@ export const AuthView: React.FC<AuthViewProps> = ({
                 </button>
               </div>
             </div>
+
+            {notice && !authError && (
+              <div id="signed-out-reason" role="status" className="p-3 bg-amber-50 border border-amber-300 text-amber-900 text-xs rounded-xl flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <p className="font-medium">{notice}</p>
+              </div>
+            )}
 
             {authError && (
               <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl space-y-2">

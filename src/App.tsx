@@ -101,8 +101,12 @@ export function App() {
     return null;
   });
 
+  // Why the person was returned to the sign-in screen; stays there until they sign in.
+  const [signedOutReason, setSignedOutReason] = useState<string | null>(null);
+
   const updateCurrentUser = (user: User | null) => {
     setCurrentUser(user);
+    setSignedOutReason(null);
     if (user) {
       localStorage.setItem('vms_current_user', JSON.stringify(user));
     } else {
@@ -323,7 +327,7 @@ export function App() {
       const msg = (e as CustomEvent)?.detail?.message || 'Your session has expired. Please sign in again.';
       setStoredToken('');
       updateCurrentUser(null);
-      showToast(msg, 'error');
+      setSignedOutReason(msg);
     };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
@@ -334,6 +338,7 @@ export function App() {
       <>
         <BackendPermissionBanner onFixed={() => showToast('The backend is working again.', 'success')} />
         <AuthView
+          notice={signedOutReason}
           onLoginSuccess={(user) => {
             updateCurrentUser(user);
           }}
