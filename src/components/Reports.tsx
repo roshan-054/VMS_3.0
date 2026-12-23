@@ -18,6 +18,7 @@ import {
   Clock
 } from 'lucide-react';
 import { requestApi } from '../lib/api';
+import { DateRangePicker } from './DateRangePicker';
 import { fmtDate, fmtDateTime, dateMs } from '../lib/dateFormat';
 import { isAdmin, isMasterAdmin } from '../lib/permissions';
 import type { User } from '../types';
@@ -429,31 +430,22 @@ export const Reports: React.FC<ReportsProps> = ({ onShowToast }) => {
 
         {/* Row 2: Precision Selectors */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-2 border-t border-slate-100">
-          {/* Custom From Date */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">From Date</label>
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => {
-                setFromDate(e.target.value);
+          {/* Custom date range */}
+          <div className="sm:col-span-2">
+            <label htmlFor="report-dates" className="block text-[11px] font-bold text-slate-600 mb-1">Report Dates</label>
+            <DateRangePicker
+              id="report-dates"
+              label="Report dates"
+              from={fromDate}
+              to={toDate}
+              onChange={({ from, to }) => {
+                setFromDate(from);
+                setToDate(to);
                 setDatePreset('custom');
               }}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-slate-900 focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          {/* Custom To Date */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">To Date</label>
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => {
-                setToDate(e.target.value);
-                setDatePreset('custom');
-              }}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-slate-900 focus:bg-white focus:outline-none"
+              presets={false}
+              clearable={false}
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
             />
           </div>
 

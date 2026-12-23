@@ -185,7 +185,7 @@ export const ShopifyOrdersPanel: React.FC<Props> = ({ manifests, packers, curren
           <input id="shopify-orders-search" type="text" value={filters.query} onChange={(e) => setF({ query: e.target.value })} placeholder="Order ID, SKU or product"
             className={`pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs w-56 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 ${filters.query.trim() ? '!bg-blue-50 !border-blue-500 ring-1 ring-blue-500' : ''}`} />
         </div>
-        <DateRangePicker id="shopify-filter-dates" from={filters.from} to={filters.to} onChange={setF} className={fieldOn(filters.from || filters.to)} />
+        <DateRangePicker id="shopify-filter-dates" label="Order date" from={filters.from} to={filters.to} onChange={setF} className={fieldOn(filters.from || filters.to)} />
         <select id="shopify-filter-payment" value={filters.payment} onChange={(e) => setF({ payment: e.target.value as ShopifyOrderFilters['payment'] })} className={fieldOn(filters.payment)}>
           <option value="">COD and Prepaid</option>
           <option value="COD">COD only</option>
