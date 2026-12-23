@@ -11,6 +11,12 @@ interface Props {
   onChange: (range: DayRange) => void;
   /** Classes for the closed field, so it matches the inputs next to it. */
   className?: string;
+  /** What the dates are, for screen readers. */
+  label?: string;
+  /** Off where the page has its own Today / Last 7 days buttons. */
+  presets?: boolean;
+  /** Off where the page always needs a date range. */
+  clearable?: boolean;
 }
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -21,7 +27,7 @@ const ARROWS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 
  * One field and one calendar for a date range. The first click picks a single day and filters by it
  * at once; a second click on another day makes it a range (in either order) and closes the calendar.
  */
-export const DateRangePicker: React.FC<Props> = ({ id, from, to, onChange, className = '' }) => {
+export const DateRangePicker: React.FC<Props> = ({ id, from, to, onChange, className = '', label: name = 'Dates', presets = true, clearable = true }) => {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState({ year: 0, month: 0 });
   const [anchor, setAnchor] = useState('');
@@ -94,25 +100,27 @@ export const DateRangePicker: React.FC<Props> = ({ id, from, to, onChange, class
   return (
     <div ref={root} className="relative" onKeyDown={onKeyDown}>
       <button ref={trigger} id={id} type="button" onClick={() => (open ? setOpen(false) : show())}
-        aria-haspopup="dialog" aria-expanded={open} aria-label={`Order date: ${label}`}
+        aria-haspopup="dialog" aria-expanded={open} aria-label={`${name}: ${label}`}
         className={`inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${className}`}>
         <CalendarDays className="w-3.5 h-3.5 shrink-0" /> {label}
       </button>
 
       {open && (
-        <div ref={popup} id={`${id}-calendar`} role="dialog" aria-label="Choose order dates" style={{ left: shift }}
+        <div ref={popup} id={`${id}-calendar`} role="dialog" aria-label={`Choose ${name.toLowerCase()}`} style={{ left: shift }}
           className="absolute top-full mt-1.5 z-40 w-[17.5rem] max-w-[calc(100vw-1.5rem)] p-3 bg-white border border-slate-300 rounded-lg shadow-lg">
-          <div className="grid grid-cols-2 gap-1 pb-2.5 mb-2.5 border-b border-slate-200">
-            {rangePresets(now).map((p) => {
-              const on = p.from === from && p.to === to;
-              return (
-                <button key={p.label} type="button" aria-pressed={on} onClick={() => { onChange({ from: p.from, to: p.to }); close(); }}
-                  className={`px-2 py-1.5 rounded-lg text-xs text-left cursor-pointer ${on ? 'bg-blue-50 text-blue-900 font-semibold' : 'text-slate-700 hover:bg-slate-100'}`}>
-                  {p.label}
-                </button>
-              );
-            })}
-          </div>
+          {presets && (
+            <div className="grid grid-cols-2 gap-1 pb-2.5 mb-2.5 border-b border-slate-200">
+              {rangePresets(now).map((p) => {
+                const on = p.from === from && p.to === to;
+                return (
+                  <button key={p.label} type="button" aria-pressed={on} onClick={() => { onChange({ from: p.from, to: p.to }); close(); }}
+                    className={`px-2 py-1.5 rounded-lg text-xs text-left cursor-pointer ${on ? 'bg-blue-50 text-blue-900 font-semibold' : 'text-slate-700 hover:bg-slate-100'}`}>
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="flex items-center justify-between mb-1">
             <button type="button" aria-label="Previous month" onClick={() => move(-1)} className={nav}><ChevronLeft className="w-4 h-4" /></button>
@@ -142,7 +150,7 @@ export const DateRangePicker: React.FC<Props> = ({ id, from, to, onChange, class
 
           <div className="flex items-center justify-between gap-2 mt-2.5 pt-2.5 border-t border-slate-200 text-[11px] text-slate-600">
             <span>{anchor ? 'Now click the last day.' : 'Click the first day.'}</span>
-            {(from || to) && (
+            {clearable && (from || to) && (
               <button id={`${id}-any`} type="button" onClick={() => { onChange({ from: '', to: '' }); close(); }}
                 className="shrink-0 px-2 py-1 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer">
                 Any date

@@ -37,9 +37,17 @@ check('total says how many rows the sheet has', /691/.test(note || ''), note);
 let txt = await page.locator('#upload-logs-container').innerText();
 check('older day not in the default newest-500 view', !/OLD-0005/.test(txt), '');
 
-const dates = page.locator('#upload-logs-container input[type="date"]');
-await dates.nth(0).fill('2026-11-21');
-await dates.nth(1).fill('2026-11-21');
+// One field and one calendar for the dates.
+check('one date field, no separate From and To boxes', (await page.locator('#upload-logs-container input[type="date"]').count()) === 0 && (await page.locator('#upload-logs-dates').count()) === 1);
+const cal = page.locator('#upload-logs-dates-calendar');
+const pickDay = async (day) => {
+  for (let i = 0; i < 36 && !(await cal.locator(`[data-day="${day}"]`).count()); i++) await cal.getByLabel('Previous month').click();
+  await cal.locator(`[data-day="${day}"]`).click();
+};
+await page.locator('#upload-logs-dates').click();
+await pickDay('2026-11-21');
+if (process.env.SHOT_CAL) await page.screenshot({ path: process.env.SHOT_CAL });
+await page.keyboard.press('Escape');
 let found = false;
 for (let i = 0; i < 20 && !found; i++) {
   await page.waitForTimeout(500);
@@ -49,7 +57,21 @@ for (let i = 0; i < 20 && !found; i++) {
 check('picking 21 Nov loads all 40 rows of that day from the sheet', found, (txt.match(/Showing \d+ matching/) || [''])[0]);
 const call = backend.calls.filter((c) => c.action === 'getUploadLogs').length;
 check('dates were sent to the sheet', call >= 2, call);
+const field = page.locator('#upload-logs-dates');
+check('field shows the day as DD-MMM-YY', (await field.innerText()).trim() === '21-Nov-26', await field.innerText());
+await field.click();
+await pickDay('2026-11-21');
+await pickDay('2026-11-24');
+await page.waitForTimeout(2500);
+check('range shown and calendar closed', (await field.innerText()).trim() === '21-Nov-26 to 24-Nov-26' && (await cal.count()) === 0, await field.innerText());
+txt = await page.locator('#upload-logs-container').innerText();
+check('range loads every row of those days', /Showing 691 matching/.test(txt), (txt.match(/Showing \d+ matching/) || [''])[0]);
 await page.screenshot({ path: process.env.SHOT || '/tmp/claude-0/upload-logs-cleanup.png' });
+await field.click();
+await page.locator('#upload-logs-dates-any').click();
+check('Any date clears the dates', (await field.innerText()).trim() === 'Any date', await field.innerText());
+await page.locator('#upload-logs-container').getByRole('button', { name: 'Yesterday', exact: true }).click();
+check('Quick Dates still set the field', /^\d{2}-[A-Z][a-z]{2}-\d{2}$/.test((await field.innerText()).trim()), await field.innerText());
 await browser.close();
 console.table(results);
 const failed = results.filter((r) => !r.pass).length;

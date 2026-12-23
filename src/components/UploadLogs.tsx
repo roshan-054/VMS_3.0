@@ -44,6 +44,7 @@ import { canUserDeleteData } from '../lib/permissions';
 import { retryUploadItem, fixAndCleanAllStuckUploads, subscribeWorkerStatus, triggerUploadWorker } from '../lib/uploadWorker';
 import { getStoredManifests, getManifestByOrderId } from '../lib/manifestStorage';
 import { getDirectImageUrl } from '../lib/branding';
+import { DateRangePicker } from './DateRangePicker';
 import { fmtDateTime, toDate as parseDate, dateMs } from '../lib/dateFormat';
 
 interface UploadLogsProps {
@@ -1587,27 +1588,17 @@ export const UploadLogs: React.FC<UploadLogsProps> = ({ onShowToast, onNavigateT
             </select>
           </div>
 
-          {/* Date Range Inputs */}
-          <div className="lg:col-span-4 flex items-center gap-2">
-            <div className="relative flex-1">
-              <input
-                type="date"
-                value={fromDate}
-                onChange={(e) => { setFromDate(e.target.value); setCurrentPage(1); }}
-                className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-700"
-                placeholder="From Date"
-              />
-            </div>
-            <span className="text-slate-400 text-xs">to</span>
-            <div className="relative flex-1">
-              <input
-                type="date"
-                value={toDate}
-                onChange={(e) => { setToDate(e.target.value); setCurrentPage(1); }}
-                className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-700"
-                placeholder="To Date"
-              />
-            </div>
+          {/* Date range */}
+          <div className="sm:col-span-2 lg:col-span-4">
+            <DateRangePicker
+              id="upload-logs-dates"
+              label="Upload dates"
+              from={fromDate}
+              to={toDate}
+              onChange={({ from, to }) => { setFromDate(from); setToDate(to); setCurrentPage(1); }}
+              presets={false}
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700"
+            />
           </div>
         </div>
 

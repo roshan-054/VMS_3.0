@@ -42,8 +42,20 @@ check('admins in their own group', (await sel.locator('optgroup[label="Admins"] 
 check('All Packers selected by default', (await sel.inputValue()) === '');
 
 await page.getByRole('button', { name: 'This Month', exact: true }).click();
-const fromVal = await page.locator('input[type="date"]').first().inputValue();
-check('This Month starts on the 1st (India time)', /-01$/.test(fromVal), fromVal);
+const dates = page.locator('#report-dates');
+const cal = page.locator('#report-dates-calendar');
+check('one date field, no separate From and To boxes', (await dates.count()) === 1 && (await page.locator('main input[type="date"]').count()) === 0);
+check('This Month starts on the 1st (India time)', /^01-/.test((await dates.innerText()).trim()), await dates.innerText());
+await dates.click();
+await cal.getByLabel('Previous month').click();
+await cal.locator('[data-day$="-12"]').click();
+await cal.locator('[data-day$="-05"]').hover();
+if (process.env.SHOT_CAL) await page.screenshot({ path: process.env.SHOT_CAL });
+await cal.locator('[data-day$="-05"]').click();
+check('calendar picks a range in either order', /^05-\w{3}-\d{2} to 12-\w{3}-\d{2}$/.test((await dates.innerText()).trim()) && (await cal.count()) === 0, await dates.innerText());
+await page.locator('#preview-report-btn').click();
+await page.waitForTimeout(1200);
+check('last month\'s range leaves out today\'s orders', !/ORD-VINEET-1/.test(await page.locator('main').innerText()));
 await page.getByRole('button', { name: 'Today', exact: true }).click();
 await page.locator('#preview-report-btn').click();
 await page.waitForTimeout(1200);
@@ -70,7 +82,7 @@ if (SHOT) {
 await page.getByRole('button', { name: /Reset Filter Options/ }).click();
 check('Reset goes back to All Packers', (await sel.inputValue()) === '');
 const raw = await page.locator('main').evaluate((el) => el.textContent || '');
-check('other filters still there', ['Platform', 'Recording Type', 'Video Status', 'From Date', 'To Date'].every((w) => raw.includes(w)));
+check('other filters still there', ['Platform', 'Recording Type', 'Video Status', 'Report Dates'].every((w) => raw.includes(w)));
 check('no page errors', errors.length === 0, errors.join(' | '));
 console.table(results);
 await browser.close();
