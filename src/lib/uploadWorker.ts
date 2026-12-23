@@ -11,7 +11,7 @@ import {
   getStoredAutoResume,
   manualFileCache,
 } from './storage';
-import { requestApi, checkDuplicate, normalizeOrderId, cleanupStuckUploads } from './api';
+import { requestApi, checkDuplicate as checkDuplicateOnServer, fetchDriveFileBytes, normalizeOrderId, cleanupStuckUploads } from './api';
 import { updateManifestStatus } from './manifestStorage';
 import { setStationRecording } from './recordingState';
 import { fmtDateTime } from './dateFormat';
@@ -31,6 +31,7 @@ let isWorkerBusy = false;
 let isRecordingInProgress = false;
 const recordingResumeResolvers: Array<() => void> = [];
 let autoSyncTimer: any = null;
+let finishedCheckTimer: any = null;
 let toastHandler: WorkerToastHandler | null = null;
 const stateListeners = new Set<(state: WorkerState) => void>();
 const deletedItemIds = new Set<string>();
@@ -175,6 +176,127 @@ function notify(msg: string, type: 'info' | 'success' | 'error' = 'info') {
   }
 }
 
+// ---------- Google's daily limit ----------
+// The backend may make only a fixed number of outside calls per day. Once they are used up a video
+// cannot be sent to Drive in parts, so uploads wait here instead of failing over and over.
+const GOOGLE_LIMIT_PAUSE_MS = 10 * 60 * 1000;
+let googleLimitUntil = 0;
+
+function isGoogleDailyLimit(err: any): boolean {
+  return err?.code === 'GOOGLE_DAILY_LIMIT' || /too many times for one day/i.test(String(err?.message || err || ''));
+}
+
+async function waitForGoogleLimit(item: QueueItem): Promise<void> {
+  googleLimitUntil = Date.now() + GOOGLE_LIMIT_PAUSE_MS;
+  item.status = 'pending';
+  item.progress = 0;
+  item.uploadedBytes = 0;
+  item.currentChunk = 0;
+  item.error = undefined;
+  item.stage = 'Waiting for Google: daily limit reached. This video is safe here and uploads by itself later.';
+  await safePutQueue(item);
+  updateState({ isProcessing: false, activeItemId: null, activeProgress: 0, activeStage: '' });
+  notify("Google's daily limit is reached. Videos stay on this computer and upload by themselves later.", 'info');
+}
+
+// ---------- Is the whole video in Drive? ----------
+// Files in Drive known to hold only part of a recording: never accept them as "already uploaded".
+const incompleteFileIds = new Set<string>();
+
+async function checkDuplicate(params: Parameters<typeof checkDuplicateOnServer>[0]) {
+  const found = await checkDuplicateOnServer(params);
+  return found?.fileId && incompleteFileIds.has(found.fileId) ? null : found;
+}
+
+function recordingBytes(item: QueueItem): number {
+  return manualFileCache.get(item.id)?.size || item.blob?.size || item.fileSize || 0;
+}
+
+/**
+ * False only when Drive clearly holds less than this recording (a part went missing on the way).
+ * When the size cannot be read the video counts as uploaded and is checked again later.
+ */
+async function isWholeInDrive(item: QueueItem, fileId: string): Promise<boolean> {
+  const expected = recordingBytes(item);
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const actual = await fetchDriveFileBytes(fileId);
+      if (actual >= expected) {
+        item.driveChecked = true;
+        return true;
+      }
+      if (attempt === 2) return actual <= 0;
+    } catch (err: any) {
+      if (attempt === 2) {
+        if (err?.serverError) item.driveCheckTries = (item.driveCheckTries || 0) + 1;
+        return true;
+      }
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  return true;
+}
+
+/** Queues the recording again; the backend then replaces the smaller, incomplete file in Drive. */
+async function sendAgain(item: QueueItem, incompleteFileId: string): Promise<void> {
+  incompleteFileIds.add(incompleteFileId);
+  // The log holds the size the video should have had. Write the real one, so that the backend's
+  // "keep the bigger video" rule picks the complete copy.
+  await fetchDriveFileBytes(incompleteFileId, true);
+  const count = (item.resendCount || 0) + 1;
+  item.resendCount = count;
+  item.incompleteFileId = incompleteFileId;
+  item.uploadJobId = `${item.id}-r${count}`;
+  item.nextTryAt = count > 1 ? Date.now() + 30 * 60 * 1000 : undefined;
+  item.bypassDuplicate = true;
+  item.isDuplicate = false;
+  item.driveChecked = false;
+  item.fileId = undefined;
+  item.webViewLink = undefined;
+  item.status = 'pending';
+  item.progress = 0;
+  item.uploadedBytes = 0;
+  item.currentChunk = 0;
+  item.error = undefined;
+  item.stage = 'Drive has only part of this video. Sending it again...';
+  await safePutQueue(item);
+  notify(`Order ${item.orderId}: Drive had only part of the video. Sending it again.`, 'info');
+}
+
+let isCheckingFinished = false;
+
+/**
+ * Compares finished videos that are still stored on this computer with the real file in Drive, and
+ * sends a video again when Drive has only part of it.
+ */
+export async function checkFinishedUploads(limit = 25): Promise<number> {
+  if (isCheckingFinished || isRecordingInProgress || !navigator.onLine) return 0;
+  isCheckingFinished = true;
+  let resent = 0;
+  try {
+    const items = (await dbGetAllQueue())
+      .filter((i) => i.status === 'completed' && i.fileId && !i.driveChecked && (i.driveCheckTries || 0) < 5 && i.blob && i.blob.size > 0)
+      .slice(0, limit);
+    for (const item of items) {
+      if (isRecordingInProgress) break;
+      const whole = await isWholeInDrive(item, item.fileId as string);
+      const now = await dbGetQueueItem(item.id);
+      if (!now || now.status !== 'completed' || deletedItemIds.has(item.id)) continue;
+      if (whole) await safePutQueue(item);
+      else {
+        await sendAgain(item, item.fileId as string);
+        resent++;
+      }
+    }
+  } catch (err) {
+    console.warn('Finished upload check note:', err);
+  } finally {
+    isCheckingFinished = false;
+  }
+  if (resent) triggerUploadWorker();
+  return resent;
+}
+
 /**
  * Converts a Blob or slice to base64 string
  */
@@ -199,7 +321,7 @@ export async function triggerUploadWorker(): Promise<void> {
     return;
   }
 
-  if (!navigator.onLine) {
+  if (!navigator.onLine || Date.now() < googleLimitUntil) {
     return;
   }
 
@@ -212,10 +334,12 @@ export async function triggerUploadWorker(): Promise<void> {
 
   try {
     const allItems = await dbGetAllQueue();
+    allItems.forEach((i) => i.incompleteFileId && incompleteFileIds.add(i.incompleteFileId));
+    const isDue = (i: QueueItem) => !i.nextTryAt || i.nextTryAt <= Date.now();
 
     // Prioritize active/pending items in strict chronological FIFO order
     const activeOrPending = allItems
-      .filter((item) => item.status === 'pending' || item.status === 'uploading')
+      .filter((item) => (item.status === 'pending' || item.status === 'uploading') && isDue(item))
       .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 
     let candidate = activeOrPending[0];
@@ -223,7 +347,7 @@ export async function triggerUploadWorker(): Promise<void> {
     // If auto-resume enabled and no active/pending items, check non-duplicate failed items
     if (!candidate && getStoredAutoResume()) {
       const failedItems = allItems
-        .filter((item) => item.status === 'failed' && !item.isDuplicate && !item.tooLarge && item.blob)
+        .filter((item) => item.status === 'failed' && !item.isDuplicate && !item.tooLarge && item.blob && isDue(item))
         .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
       candidate = failedItems[0];
     }
@@ -304,6 +428,13 @@ export async function triggerUploadWorker(): Promise<void> {
       if (remoteDuplicate && remoteDuplicate.fileId && remoteDuplicate.fileId.length > 5) {
         const isThisExactItem = isOwnRecord(currentItem, remoteDuplicate);
         if (isThisExactItem) {
+          if (!(await isWholeInDrive(currentItem, remoteDuplicate.fileId))) {
+            await sendAgain(currentItem, remoteDuplicate.fileId);
+            updateState({ isProcessing: false, activeItemId: null, activeProgress: 0, activeStage: '' });
+            isWorkerBusy = false;
+            setTimeout(() => triggerUploadWorker(), 300);
+            return;
+          }
           currentItem.status = 'completed';
           currentItem.progress = 100;
           currentItem.stage = 'Uploaded to Google Drive';
@@ -408,24 +539,12 @@ export async function triggerUploadWorker(): Promise<void> {
       return;
     }
 
-    // Strict Google Apps Script & Google Drive Resumable Compatibility:
-    // Google Apps Script Web App POST payload limit is strictly 10 MB (10,485,760 bytes).
-    // In Base64 encoding, every 3 bytes becomes 4 bytes (size increases by 33.3%).
-    // 4 MB binary = 4,194,304 bytes -> 5.33 MB Base64 (+ JSON envelope ~5.35 MB).
-    // This is 100% safe, well below the 10 MB limit, and conforms to Google Drive's 256 KiB alignment (16 * 256 KiB).
-    // If total file size is <= 4 MB, upload in 1 single clean shot.
-    // If total file size > 4 MB, stream via 4 MB chunks.
-    const CHUNK_4MB = 4 * 1024 * 1024; // 4,194,304 bytes (16 * 256 KiB)
-    let chunkSize: number;
-    let totalChunks: number;
-
-    if (totalBytes <= CHUNK_4MB) {
-      chunkSize = totalBytes;
-      totalChunks = 1;
-    } else {
-      chunkSize = CHUNK_4MB;
-      totalChunks = Math.max(1, Math.ceil(totalBytes / chunkSize));
-    }
+    // Each part is one call out of Google's daily allowance, so parts are as large as is safe: 7 MB
+    // is 9.8 million characters in Base64, below the 10 MB (10,485,760) request limit, and a
+    // multiple of 256 KiB (28 x 256 KiB), which Drive's resumable uploads require.
+    const PART_BYTES = 7 * 1024 * 1024;
+    const chunkSize = Math.min(totalBytes, PART_BYTES);
+    const totalChunks = Math.max(1, Math.ceil(totalBytes / PART_BYTES));
     const driveFolderId = currentItem.driveFolderId || getStoredDriveFolderId();
 
     // 1. Request start upload session
@@ -443,11 +562,16 @@ export async function triggerUploadWorker(): Promise<void> {
         recordingDate: currentItem.recordingDate,
         totalChunks: totalChunks,
         bypassDuplicate: !!currentItem.bypassDuplicate,
-        queueJobId: currentItem.id,
+        queueJobId: currentItem.uploadJobId || currentItem.id,
         createdAt: currentItem.createdAt,
       });
     } catch (startErr: any) {
       if (deletedItemIds.has(currentItem.id)) {
+        isWorkerBusy = false;
+        return;
+      }
+      if (isGoogleDailyLimit(startErr)) {
+        await waitForGoogleLimit(currentItem);
         isWorkerBusy = false;
         return;
       }
@@ -472,6 +596,13 @@ export async function triggerUploadWorker(): Promise<void> {
       // Before, this answer was read as a failure ("Upload interrupted - Ready to resume"), which
       // invited a Resume and a second copy.
       if (startErr?.alreadyUploaded && startErr?.existing?.fileId) {
+        if (!(await isWholeInDrive(currentItem, startErr.existing.fileId))) {
+          await sendAgain(currentItem, startErr.existing.fileId);
+          updateState({ isProcessing: false, activeItemId: null, activeProgress: 0, activeStage: '' });
+          isWorkerBusy = false;
+          setTimeout(() => triggerUploadWorker(), 300);
+          return;
+        }
         currentItem.status = 'completed';
         currentItem.progress = 100;
         currentItem.stage = 'Uploaded to Google Drive';
@@ -505,6 +636,13 @@ export async function triggerUploadWorker(): Promise<void> {
           // Only when the file in Drive is this item's own upload; a different video of the order
           // stays blocked (it may be the bigger, complete one) instead of being hidden as done.
           if (verifiedExisting && verifiedExisting.fileId && isOwnRecord(currentItem, verifiedExisting)) {
+            if (!(await isWholeInDrive(currentItem, verifiedExisting.fileId))) {
+              await sendAgain(currentItem, verifiedExisting.fileId);
+              updateState({ isProcessing: false, activeItemId: null, activeProgress: 0, activeStage: '' });
+              isWorkerBusy = false;
+              setTimeout(() => triggerUploadWorker(), 300);
+              return;
+            }
             currentItem.status = 'completed';
             currentItem.progress = 100;
             currentItem.stage = 'Uploaded to Google Drive';
@@ -555,6 +693,13 @@ export async function triggerUploadWorker(): Promise<void> {
     if (!startRes?.success) {
       if (startRes?.isDuplicate || startRes?.code === 'DUPLICATE_ORDER_ID') {
         if (startRes.existing?.fileId && (startRes.alreadyUploaded || isOwnRecord(currentItem, startRes.existing))) {
+          if (!(await isWholeInDrive(currentItem, startRes.existing.fileId))) {
+            await sendAgain(currentItem, startRes.existing.fileId);
+            updateState({ isProcessing: false, activeItemId: null, activeProgress: 0, activeStage: '' });
+            isWorkerBusy = false;
+            setTimeout(() => triggerUploadWorker(), 300);
+            return;
+          }
           currentItem.status = 'completed';
           currentItem.progress = 100;
           currentItem.stage = 'Uploaded to Google Drive';
@@ -620,6 +765,14 @@ export async function triggerUploadWorker(): Promise<void> {
       isWorkerBusy = false;
       const waitMs = Math.max(2000, Number(startRes.retryAfterMs || 3000));
       setTimeout(() => triggerUploadWorker(), waitMs);
+      return;
+    }
+
+    // Without a Drive upload address a video in several parts cannot be stored: an older backend
+    // would answer "received" for each part and keep only the last one.
+    if (totalChunks > 1 && !startRes.uploadUrl) {
+      await waitForGoogleLimit(currentItem);
+      isWorkerBusy = false;
       return;
     }
 
@@ -783,7 +936,7 @@ export async function triggerUploadWorker(): Promise<void> {
                     mimeType: currentItem.mimeType,
                     source: currentItem.source || 'Automatic Recording',
                     driveFolderId: driveFolderId,
-                    queueJobId: currentItem.id,
+                    queueJobId: currentItem.uploadJobId || currentItem.id,
                     createdAt: currentItem.createdAt,
                   });
                   if (fin && (fin.webViewLink || fin.playbackUrl)) {
@@ -841,7 +994,7 @@ export async function triggerUploadWorker(): Promise<void> {
                     mimeType: currentItem.mimeType,
                     source: currentItem.source || 'Automatic Recording',
                     driveFolderId: driveFolderId,
-                    queueJobId: currentItem.id,
+                    queueJobId: currentItem.uploadJobId || currentItem.id,
                     createdAt: currentItem.createdAt,
                   });
                   if (fin && (fin.webViewLink || fin.playbackUrl)) {
@@ -901,7 +1054,7 @@ export async function triggerUploadWorker(): Promise<void> {
               totalSize: totalBytes,
               base64: base64,
               driveFolderId: driveFolderId,
-              queueJobId: currentItem.id,
+              queueJobId: currentItem.uploadJobId || currentItem.id,
             });
 
             if (chunkRes?.success) {
@@ -923,6 +1076,7 @@ export async function triggerUploadWorker(): Promise<void> {
             }
           } catch (cErr: any) {
             console.warn(`Upload chunk ${c + 1} attempt ${attempt} note:`, cErr);
+            if (isGoogleDailyLimit(cErr)) throw cErr;
 
             const errStr = String(cErr?.message || cErr || '');
             const isSessionExpired =
@@ -1005,11 +1159,11 @@ export async function triggerUploadWorker(): Promise<void> {
                     totalChunks: totalChunks,
                     // Same video (queue job) continues; only an explicit re-record may bypass duplicates.
                     bypassDuplicate: !!currentItem.bypassDuplicate,
-                    queueJobId: currentItem.id,
+                    queueJobId: currentItem.uploadJobId || currentItem.id,
                     createdAt: currentItem.createdAt,
                   });
 
-                  if (freshStartRes?.success && freshStartRes.uploadId) {
+                  if (freshStartRes?.success && freshStartRes.uploadId && (totalChunks === 1 || freshStartRes.uploadUrl)) {
                     uploadId = freshStartRes.uploadId;
                     currentItem.uploadId = uploadId;
                     if (freshStartRes.uploadUrl) {
@@ -1022,6 +1176,7 @@ export async function triggerUploadWorker(): Promise<void> {
                     break;
                   }
                 } catch (renewErr) {
+                  if (isGoogleDailyLimit(renewErr)) throw renewErr;
                   console.warn('Session auto-renewal error:', renewErr);
                 }
               }
@@ -1080,7 +1235,7 @@ export async function triggerUploadWorker(): Promise<void> {
                 mimeType: currentItem.mimeType,
                 source: currentItem.source || 'Automatic Recording',
                 driveFolderId: driveFolderId,
-                queueJobId: currentItem.id,
+                queueJobId: currentItem.uploadJobId || currentItem.id,
                 createdAt: currentItem.createdAt,
               });
               if (fin && fin.fileId) {
@@ -1120,6 +1275,11 @@ export async function triggerUploadWorker(): Promise<void> {
 
           // CRITICAL: Only mark as 100% completed if valid Google Drive fileId is confirmed!
           if (resolvedFileId && resolvedFileId.length > 5) {
+            if (!(await isWholeInDrive(currentItem, resolvedFileId))) {
+              await sendAgain(currentItem, resolvedFileId);
+              updateState({ isProcessing: false, activeItemId: null, activeProgress: 0, activeStage: '' });
+              return;
+            }
             currentItem.status = 'completed';
             currentItem.progress = 100;
             currentItem.stage = 'Uploaded to Google Drive';
@@ -1170,6 +1330,13 @@ export async function triggerUploadWorker(): Promise<void> {
       }
   } catch (err: any) {
     console.error('Upload worker process error:', err);
+    if (isGoogleDailyLimit(err)) {
+      const item = currentState.activeItemId ? await dbGetQueueItem(currentState.activeItemId).catch(() => undefined) : undefined;
+      if (item && !deletedItemIds.has(item.id)) {
+        await waitForGoogleLimit(item);
+        return;
+      }
+    }
 
     // Fallback verification: did the file actually make it to Google Drive despite connection error?
     let verifiedAfterError = false;
@@ -1185,7 +1352,7 @@ export async function triggerUploadWorker(): Promise<void> {
             platform: currentItem.platform,
             recordingType: currentItem.recordingType,
           });
-          if (verified && verified.fileId) {
+          if (verified && verified.fileId && (await isWholeInDrive(currentItem, verified.fileId))) {
             currentItem.status = 'completed';
             currentItem.progress = 100;
             currentItem.stage = 'Uploaded to Google Drive';
@@ -1266,6 +1433,12 @@ export function initUploadWorker(handler?: WorkerToastHandler): () => void {
     }, 4000);
   }
 
+  // Videos marked as uploaded while still stored here: make sure Drive has all of each one.
+  if (!finishedCheckTimer) {
+    finishedCheckTimer = setInterval(() => checkFinishedUploads(), 5 * 60 * 1000);
+  }
+  const firstCheck = setTimeout(() => checkFinishedUploads(), 20000);
+
   const handleOnline = () => {
     if (!isWorkerBusy) {
       triggerUploadWorker();
@@ -1289,6 +1462,9 @@ export function initUploadWorker(handler?: WorkerToastHandler): () => void {
   return () => {
     window.removeEventListener('online', handleOnline);
     window.removeEventListener('ops_trigger_upload', handleCustomTrigger);
+    clearTimeout(firstCheck);
+    clearInterval(finishedCheckTimer);
+    finishedCheckTimer = null;
     if (autoSyncTimer) {
       clearInterval(autoSyncTimer);
       autoSyncTimer = null;
@@ -1318,6 +1494,8 @@ export async function resumeUploadItem(id: string): Promise<void> {
   if (item && !deletedItemIds.has(id)) {
     item.status = 'pending';
     item.error = undefined;
+    item.nextTryAt = undefined;
+    googleLimitUntil = 0;
     item.stage = 'Queued for upload';
     await safePutQueue(item);
     triggerUploadWorker();
@@ -1330,10 +1508,11 @@ export async function resumeUploadItem(id: string): Promise<void> {
  * Before, only the file ID was compared, so a video whose upload had finished could be marked
  * "Blocked: Duplicate" on a second pass, and the station then bypassed it into a second copy.
  */
-export function isOwnRecord(item: { id: string; fileId?: string }, rec: any): boolean {
+export function isOwnRecord(item: { id: string; fileId?: string; uploadJobId?: string }, rec: any): boolean {
   if (!rec) return false;
   if (item.fileId && rec.fileId && item.fileId === rec.fileId) return true;
-  return Boolean(rec.queueJobId && String(rec.queueJobId) === item.id);
+  const job = String(rec.queueJobId || '');
+  return Boolean(job && (job === item.id || job === item.uploadJobId));
 }
 
 /**
@@ -1346,6 +1525,8 @@ export async function retryUploadItem(id: string, bypassDuplicate = false): Prom
     item.status = 'pending';
     item.error = undefined;
     item.isDuplicate = false;
+    item.nextTryAt = undefined;
+    googleLimitUntil = 0;
     item.currentChunk = 0;
     item.uploadedBytes = 0;
     item.progress = 0;

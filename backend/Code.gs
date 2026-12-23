@@ -227,6 +227,7 @@ function doPost(e) {
 
 function output_(obj, callback) {
   try { sbFlush_(SB_DEFER_); } catch (sbErr) { console.warn('Supabase copy note:', sbErr); }
+  saveUrlFetchCounts_();
   const json = JSON.stringify(obj);
   if(callback && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(callback)) {
     return ContentService.createTextOutput(callback+'('+json+')')
@@ -236,6 +237,66 @@ function output_(obj, callback) {
 }
 
 function scriptProps_(){ return PropertiesService.getScriptProperties(); }
+
+/* ---------- Google's daily limit on outside calls ---------- */
+// Apps Script allows a fixed number of UrlFetchApp calls per day (20,000 on a Gmail account, 100,000
+// on Google Workspace; it frees up 24 hours after the day's first call). Every call goes through
+// urlFetch_, which counts it by purpose and recognises the "too many times for one day" error.
+const URLFETCH_LIMIT_CODE_ = 'GOOGLE_DAILY_LIMIT';
+const URLFETCH_LIMIT_MESSAGE_ = "Google's daily limit for this backend is used up. It frees up by itself within 24 hours; nothing is lost, and waiting videos stay on the station until then.";
+const URLFETCH_RETRY_SECONDS_ = 900; // background copies pause this long before trying again
+var URLFETCH_COUNTS_ = null; // calls made by this execution, saved once at the end
+
+function countUrlFetch_(kind, n) {
+  URLFETCH_COUNTS_ = URLFETCH_COUNTS_ || {};
+  URLFETCH_COUNTS_[kind] = (URLFETCH_COUNTS_[kind] || 0) + (n || 1);
+}
+
+function urlFetchCountKey_() { return 'URLFETCH_COUNT_' + new Date().toISOString().slice(0, 10); }
+
+function saveUrlFetchCounts_() {
+  if (!URLFETCH_COUNTS_) return;
+  const add = URLFETCH_COUNTS_;
+  URLFETCH_COUNTS_ = null;
+  try {
+    const cache = CacheService.getScriptCache(), key = urlFetchCountKey_();
+    const all = JSON.parse(cache.get(key) || '{}');
+    Object.keys(add).forEach(function(k) { all[k] = (all[k] || 0) + add[k]; });
+    cache.put(key, JSON.stringify(all), 21600);
+  } catch (_) {}
+}
+
+function isUrlFetchLimit_(e) {
+  return !!e && (e.code === URLFETCH_LIMIT_CODE_ || /too many times for one day/i.test(String(e.message || e)));
+}
+
+function urlFetchLimited_() {
+  try { return !!CacheService.getScriptCache().get('URLFETCH_LIMIT'); } catch (_) { return false; }
+}
+
+function urlFetchLimitError_() {
+  const err = new Error(URLFETCH_LIMIT_MESSAGE_);
+  err.code = URLFETCH_LIMIT_CODE_;
+  return err;
+}
+
+function urlFetch_(kind, url, options) {
+  countUrlFetch_(kind, 1);
+  try { return UrlFetchApp.fetch(url, options); }
+  catch (e) {
+    if (!isUrlFetchLimit_(e)) throw e;
+    try { CacheService.getScriptCache().put('URLFETCH_LIMIT', new Date().toISOString(), URLFETCH_RETRY_SECONDS_); } catch (_) {}
+    throw urlFetchLimitError_();
+  }
+}
+
+/** Approximate number of outside calls since midnight UTC, by purpose, for Settings > Backend code. */
+function urlFetchUsage_() {
+  saveUrlFetchCounts_();
+  let by = {};
+  try { by = JSON.parse(CacheService.getScriptCache().get(urlFetchCountKey_()) || '{}'); } catch (_) {}
+  return { total: Object.keys(by).reduce(function(n, k) { return n + by[k]; }, 0), by: by, limited: urlFetchLimited_() };
+}
 
 function ss_() {
   const props = scriptProps_();
@@ -2533,14 +2594,14 @@ function updateUploadLog_(uploadId, stage, progress, fileId, status, error, queu
 /**
  * Helper to initiate a Google Drive v3 Resumable Upload Session
  */
-function initDriveResumableSession_(name, mime, size, parentFolderId) {
+function initDriveResumableSession_(name, mime, size, parentFolderId, allowDirect) {
   try {
     const oauthToken = ScriptApp.getOAuthToken();
     if (!oauthToken) {
       console.warn('initDriveResumableSession_: No OAuth token available.');
       return '';
     }
-    const driveSessionResp = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
+    const driveSessionResp = urlFetch_('uploads', 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
       method: 'post',
       contentType: 'application/json; charset=UTF-8',
       headers: {
@@ -2568,6 +2629,7 @@ function initDriveResumableSession_(name, mime, size, parentFolderId) {
       console.warn('initDriveResumableSession_ failed code: ' + respCode + ' ' + driveSessionResp.getContentText());
     }
   } catch(dErr) {
+    if (isUrlFetchLimit_(dErr) && !allowDirect) throw dErr;
     console.warn('Drive resumable session create note:', dErr);
   }
   return '';
@@ -2745,9 +2807,14 @@ function startUpload_(p){
   const totalChunks = Number(p.totalChunks || 1);
   if (totalChunks > 1 || size >= 2 * 1024 * 1024) {
     try {
-      uploadUrl = initDriveResumableSession_(name, mime, size, folder.getId());
+      uploadUrl = initDriveResumableSession_(name, mime, size, folder.getId(), Number(p.totalChunks) === 1);
     } catch(initErr) {
       console.warn('initDriveResumableSession_ note:', initErr);
+      if (isUrlFetchLimit_(initErr)) { releaseGlobalUploadSlot_(uploadId); throw initErr; }
+    }
+    if (!uploadUrl && totalChunks > 1) {
+      releaseGlobalUploadSlot_(uploadId);
+      return { success: false, error: 'Google Drive did not open an upload for this video. Trying again shortly.' };
     }
   }
 
@@ -2936,7 +3003,7 @@ function uploadChunk_(p){
   if (s.uploadUrl) {
     try {
       const contentRange = 'bytes ' + start + '-' + inclusiveEnd + '/' + total;
-      const resp = UrlFetchApp.fetch(s.uploadUrl, {
+      const resp = urlFetch_('uploads', s.uploadUrl, {
         method: 'put',
         contentType: s.mime || 'video/mp4',
         headers: {
@@ -3003,6 +3070,9 @@ function uploadChunk_(p){
       }
     } catch(uErr) {
       console.warn('Drive resumable chunk upload notice:', uErr);
+      // Never go on to the "create the file directly" path with one piece of a longer video: that
+      // reported lost pieces as received and saved a file holding only the last piece.
+      if (isUrlFetchLimit_(uErr) && totalChunks > 1) throw uErr;
       const errStr = String(uErr || '');
       if (errStr.indexOf('expired') !== -1 || errStr.indexOf('Google Drive') !== -1 || errStr.indexOf('404') !== -1 || errStr.indexOf('410') !== -1) {
         return {
@@ -3012,6 +3082,7 @@ function uploadChunk_(p){
           error: 'Drive upload session expired or interrupted: ' + errStr
         };
       }
+      if (totalChunks > 1) return { success: false, error: 'Google did not accept this part of the video. Trying again. (' + errStr.slice(0, 150) + ')' };
     }
   }
 
@@ -3026,12 +3097,12 @@ function uploadChunk_(p){
     return finalizeCompletedUpload_(s, uploadId, fid, user);
   } else {
     // Attempt auto-initializing resumable session on chunk 0 if missing
-    if (!s.uploadUrl) {
+    if (!s.uploadUrl && start === 0) {
       const freshUploadUrl = initDriveResumableSession_(s.name, s.mime || 'video/mp4', total, targetFolder.getId());
       if (freshUploadUrl) {
         s.uploadUrl = freshUploadUrl;
         PropertiesService.getScriptProperties().setProperty('UPLOAD_' + uploadId, JSON.stringify(s));
-        const retryResp = UrlFetchApp.fetch(freshUploadUrl, {
+        const retryResp = urlFetch_('uploads', freshUploadUrl, {
           method: 'put',
           contentType: s.mime || 'video/mp4',
           headers: { 'Content-Range': 'bytes ' + start + '-' + inclusiveEnd + '/' + total },
@@ -3050,17 +3121,8 @@ function uploadChunk_(p){
       }
     }
 
-    if (isFinal) {
-      // If final chunk reached in direct mode, create file
-      const blob = Utilities.newBlob(chunkBytes, s.mime || 'video/mp4', s.name);
-      const file = targetFolder.createFile(blob);
-      const fid = file.getId();
-      return finalizeCompletedUpload_(s, uploadId, fid, user);
-    }
-
-    // Acknowledge intermediate chunk
-    const pct = Math.min(99, Math.round(((inclusiveEnd + 1) / total) * 100));
-    return { success: true, complete: false, completed: false, chunkIndex: chunkIndex, percent: pct, received: inclusiveEnd + 1 };
+    // One piece alone can never become the video: start again instead of dropping it.
+    return { success: false, sessionExpired: true, needRestart: true, error: 'Google Drive upload session is missing. Starting this upload again.' };
   }
 }
 
@@ -3126,8 +3188,8 @@ function finalizeCompletedUpload_(s, uploadId, fid, user) {
       // Two videos of one order: keep the bigger (complete) one, move the other to Drive's trash
       // (restorable for 30 days) and keep a single row in every log.
       const oldFid = String(sameOrderRow.row[4] || '').trim();
-      let oldBytes = parseSizeBytes_(sameOrderRow.row[6]);
-      if (oldBytes <= 0) oldBytes = driveFileBytes_(oldFid);
+      // The real file size first: the sheet holds the size the video should have had.
+      const oldBytes = driveFileBytes_(oldFid) || parseSizeBytes_(sameOrderRow.row[6]);
       const newBytes = Number(s.size || 0) > 0 ? Number(s.size) : driveFileBytes_(fid);
       if (!(Number(s.size) > 0) && newBytes > 0) s.size = newBytes;
       const keepNew = newBytes > oldBytes;
@@ -4990,7 +5052,7 @@ function getVideoChunk_(p) {
   const want = Math.min(VIDEO_CHUNK_MAX_, Math.max(1, Math.floor(Number(p.length) || VIDEO_CHUNK_MAX_)));
   // One ranged read from Drive per call. The size and type come from Drive's reply headers, so
   // no extra DriveApp lookups slow every chunk down.
-  const resp = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fid) + '?alt=media&supportsAllDrives=true', {
+  const resp = urlFetch_('playback', 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fid) + '?alt=media&supportsAllDrives=true', {
     method: 'get',
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Range: 'bytes=' + start + '-' + (start + want - 1) },
     muteHttpExceptions: true,
@@ -6390,6 +6452,7 @@ function trashDriveFiles_(ids) {
       };
     });
     try {
+      countUrlFetch_('cleanup', reqs.length);
       const resps = UrlFetchApp.fetchAll(reqs);
       ids.forEach(function(id, i) {
         const code = resps[i].getResponseCode();
@@ -6987,8 +7050,8 @@ function scriptApi_(method, path, body) {
   const opts = { method: method, muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + token } };
   if (body !== undefined) { opts.contentType = 'application/json'; opts.payload = JSON.stringify(body); }
   let resp;
-  try { resp = UrlFetchApp.fetch(BACKEND_SOURCE_.API + path, opts); }
-  catch (e) { return { ok: false, status: 0, error: String(e && e.message ? e.message : e) }; }
+  try { resp = urlFetch_('backend', BACKEND_SOURCE_.API + path, opts); }
+  catch (e) { return { ok: false, status: 0, code: e && e.code, error: String(e && e.message ? e.message : e) }; }
   const status = resp.getResponseCode();
   let data = null;
   try { data = JSON.parse(resp.getContentText() || '{}'); } catch (_) {}
@@ -6999,7 +7062,7 @@ function scriptApi_(method, path, body) {
 
 function fetchLatestBackend_() {
   const get = function(url) {
-    const r = UrlFetchApp.fetch(url + '?t=' + Date.now(), { muteHttpExceptions: true, headers: { 'Cache-Control': 'no-cache' } });
+    const r = urlFetch_('backend', url + '?t=' + Date.now(), { muteHttpExceptions: true, headers: { 'Cache-Control': 'no-cache' } });
     if (r.getResponseCode() !== 200) throw new Error('Could not download ' + url.split('/').pop() + ' from GitHub (HTTP ' + r.getResponseCode() + ').');
     return r.getContentText();
   };
@@ -7051,8 +7114,10 @@ function getBackendUpdateStatus_(p) {
     if (files.code) out.live.sha = backendSourceSha_(files.code.source);
   } else {
     out.api.error = content.error;
+    if (content.code) out.api.code = content.code;
     out.api.help = content.help;
   }
+  out.usage = urlFetchUsage_();
   out.upToDate = !!(out.latest && out.live.sha && out.latest.sha === out.live.sha);
   return out;
 }
@@ -7361,7 +7426,7 @@ function sbHeaders_(key) {
 function sbRpc_(fn, args, cfg) {
   const c = cfg || sbConfig_();
   if (!c.url || !c.serviceKey) throw new Error('Supabase is not set up yet.');
-  const res = UrlFetchApp.fetch(c.url + '/rest/v1/rpc/' + fn, {
+  const res = urlFetch_('supabase', c.url + '/rest/v1/rpc/' + fn, {
     method: 'post',
     contentType: 'application/json',
     headers: sbHeaders_(c.serviceKey),
@@ -7506,7 +7571,7 @@ function sbFlush_(defer) {
   if (!sbEnabled_()) { SB_TOUCH_ = null; return; }
   let work = SB_TOUCH_;
   SB_TOUCH_ = null;
-  if (defer) { sbSavePending_(sbMergeTouch_(sbLoadPending_(), work)); return; }
+  if (defer || urlFetchLimited_()) { sbSavePending_(sbMergeTouch_(sbLoadPending_(), work)); return; }
   const pending = sbLoadPending_();
   if (pending) { work = sbMergeTouch_(pending, work); sbSavePending_(null); }
   try {
@@ -7524,12 +7589,13 @@ function sbPush_(work) {
   Object.keys(work.tabs || {}).forEach(function(name) {
     // A tool changed or removed rows here: remove them in Supabase too (app changes not yet in
     // the Sheet are protected by vms_reconcile_tab).
-    try { sbReconcileTab_(name, true); }
+    try { if (urlFetchLimited_()) throw urlFetchLimitError_(); sbReconcileTab_(name, true); }
     catch (e) { console.warn('Supabase reconcile ' + name + ':', e); failed.tabs[name] = true; anyFailed = true; }
   });
   Object.keys(work.rows || {}).forEach(function(name) {
     if (work.tabs && work.tabs[name]) return;
     try {
+      if (urlFetchLimited_()) throw urlFetchLimitError_(); // do not read the rows for nothing
       const sh = ss.getSheetByName(name);
       if (!sh) return;
       const lastRow = sh.getLastRow(), lastCol = Math.max(sh.getLastColumn(), 1);
@@ -7608,7 +7674,10 @@ function sbWriteRow_(sh, r, vals, width) {
 function sbDrain_(maxMs) {
   if (!sbEnabled_()) return { success: true, skipped: 'Supabase is not set up' };
   const lock = LockService.getUserLock();
-  if (!lock.tryLock(3000)) return { success: true, skipped: 'busy' };
+  if (!lock.tryLock(3000)) {
+    try { CacheService.getScriptCache().remove('SB_DRAINED'); } catch (_) {} // look again within a minute
+    return { success: true, skipped: 'busy' };
+  }
   const startedMs = Date.now();
   const limitMs = maxMs || 25000;
   let written = 0, appended = 0, removed = 0, rounds = 0;
@@ -7698,6 +7767,7 @@ function sbDrain_(maxMs) {
       bumpAnalyticsVersion_();
       sbStatePut_('lastSheetSync', { at: new Date().toISOString(), updated: written, appended: appended, removed: removed });
     }
+    try { CacheService.getScriptCache().put('SB_DRAINED', '1', 290); } catch (_) {}
     return { success: true, updated: written, appended: appended, removed: removed };
   } finally {
     try { lock.releaseLock(); } catch (_) {}
@@ -7726,22 +7796,25 @@ function sbHasTrigger_() {
 
 /** Runs every minute: write app changes into the Sheet, copy postponed rows, hourly sweep. */
 function sbSyncTick() {
-  if (!sbEnabled_()) return;
+  if (!sbEnabled_() || urlFetchLimited_()) return;
   try {
     const pending = sbLoadPending_();
     if (pending) { sbSavePending_(null); SB_TOUCH_ = sbMergeTouch_(SB_TOUCH_, pending); sbFlush_(false); }
   } catch (e) { console.warn('Supabase pending copy:', e); }
-  try { sbDrain_(30000); } catch (e) { console.warn('Supabase drain:', e); }
+  // The app asks for a sheet update right after each save (syncSheetNow), so this is only the safety
+  // net: every 5 minutes instead of a call every minute, day and night.
+  try { if (!CacheService.getScriptCache().get('SB_DRAINED')) sbDrain_(30000); } catch (e) { console.warn('Supabase drain:', e); }
   try {
     const last = Number(scriptProps_().getProperty('SB_LAST_SWEEP') || 0);
     if (Date.now() - last > SB_SWEEP_MINUTES_ * 60000) sbSweep_(false);
   } catch (e) { console.warn('Supabase sweep:', e); }
+  saveUrlFetchCounts_();
 }
 
 /* ---------- sessions ---------- */
 
 function sbPutSession_(token, rec) {
-  if (!sbEnabled_() || !token || !rec || !rec.user) return false;
+  if (!sbEnabled_() || urlFetchLimited_() || !token || !rec || !rec.user) return false;
   try {
     sbRpc_('vms_session_put', {
       p_token_hash: hash_(token), p_email: String(rec.user.email || ''), p_name: String(rec.user.name || ''),
@@ -8195,7 +8268,7 @@ function shopifyAccessToken_(c, forceNew) {
       if (hit && hit.t && hit.shop === c.shop && hit.id === c.clientId && Number(hit.exp) > Date.now() + 10 * 60000) return hit.t;
     } catch (_) {}
   }
-  const res = UrlFetchApp.fetch('https://' + c.shop + '/admin/oauth/access_token', {
+  const res = urlFetch_('shopify', 'https://' + c.shop + '/admin/oauth/access_token', {
     method: 'post',
     payload: { client_id: c.clientId, client_secret: c.clientSecret, grant_type: 'client_credentials' },
     muteHttpExceptions: true
@@ -8224,7 +8297,7 @@ function shopifyGraphql_(c, query, variables) {
   let token = shopifyAccessToken_(c, false);
   let renewed = false;
   for (let attempt = 0; attempt < 5; attempt++) {
-    const res = UrlFetchApp.fetch('https://' + c.shop + '/admin/api/' + c.apiVersion + '/graphql.json', {
+    const res = urlFetch_('shopify', 'https://' + c.shop + '/admin/api/' + c.apiVersion + '/graphql.json', {
       method: 'post',
       contentType: 'application/json',
       headers: { 'X-Shopify-Access-Token': token },
@@ -8454,11 +8527,12 @@ function shopifyRecordFailure_(e, source) {
 
 /** Time trigger, every 5 minutes. */
 function shopifySyncTick() {
-  if (!shopifyEnabled_()) return;
+  if (!shopifyEnabled_() || urlFetchLimited_()) return;
   if (!shopifyHasCredentials_(shopifyConfig_())) return;
   try { shopifySync_({ source: 'auto' }); }
   catch (e) { console.warn('Shopify sync:', e); shopifyRecordFailure_(e, 'auto'); }
   try { sbFlush_(false); } catch (e) { console.warn('Supabase copy after Shopify sync:', e); }
+  saveUrlFetchCounts_();
 }
 
 function shopifyEnsureTrigger_() {

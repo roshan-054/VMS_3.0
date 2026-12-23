@@ -1252,6 +1252,16 @@ export async function uploadBrandingImage(params: {
   };
 }
 
+/**
+ * Real size in bytes of a file in Drive. Uses DriveApp on the backend, so it works even when
+ * Google's daily limit on outside calls is used up. With `correctLog`, the backend also writes the
+ * real size on the rows that point at this file (rows are matched by file ID only).
+ */
+export async function fetchDriveFileBytes(driveFileId: string, correctLog = false): Promise<number> {
+  const res: any = await requestApi('getDriveFileSize', { driveFileId, orderId: correctLog ? 'match-file-id-only' : '' });
+  return Number(res?.fileSize) || 0;
+}
+
 export async function fetchDriveFileSize(params: {
   driveFileId: string;
   orderId?: string;

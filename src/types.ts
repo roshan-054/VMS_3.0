@@ -78,6 +78,17 @@ export interface QueueItem {
   isDuplicate?: boolean;
   duplicateReason?: string;
   bypassDuplicate?: boolean;
+  /** The file in Drive was compared with this recording and is complete. */
+  driveChecked?: boolean;
+  driveCheckTries?: number;
+  /** A file in Drive that holds only part of this recording; it is being replaced. */
+  incompleteFileId?: string;
+  /** Times this recording was sent again because the file in Drive was incomplete. */
+  resendCount?: number;
+  /** Job ID used for a re-send, so the backend does not take it for the incomplete upload. */
+  uploadJobId?: string;
+  /** Do not try this item before this time (ms). */
+  nextTryAt?: number;
   /** Server refused it as above the admin's video size limit; not auto-retried. */
   tooLarge?: boolean;
 }

@@ -125,7 +125,7 @@ function createRuntime({ users = [] } = {}) {
     DriveApp: noopProxy(), Drive: noopProxy(), ScriptApp: noopProxy(), UrlFetchApp: noopProxy(),
   };
   vm.createContext(sandbox);
-  const code = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
+  const code = fs.readFileSync(process.env.VMS_CODE_GS || path.join(__dirname, '..', 'Code.gs'), 'utf8');
   // Expose top-level const declarations to the test via a trailer.
   vm.runInContext(code + '\n;this.__CONFIG = CONFIG; this.__PUBLIC = PUBLIC_ACTIONS; this.__ADMIN = ADMIN_ACTIONS;', sandbox, { filename: 'Code.gs' });
 

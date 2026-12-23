@@ -3,15 +3,16 @@
  *
  * The page registers public/video-sw.js. The video player then plays /video-stream/<fileId>,
  * and the worker asks this tab for byte ranges. This tab reads the original file from Drive
- * through the Apps Script backend in 2 MB pieces, a few pieces ahead of the playhead, so
+ * through the Apps Script backend in 4 MB pieces, a few pieces ahead of the playhead, so
  * playback starts after the first piece instead of after the whole file is downloaded.
  */
 import { fetchChunk, decodeBase64 } from './videoFetch';
 
-// Small pieces so the first picture needs only one quick backend call; several are fetched at once.
-export const STREAM_CHUNK_BYTES = 2 * 1024 * 1024;
-const READ_AHEAD = 5; // pieces fetched in parallel ahead of the one being played
-const MAX_CACHED_PIECES = 64; // ~128 MB across all videos
+// Small enough that the first picture needs only one quick backend call. Every piece is one call out
+// of Google's daily allowance, so pieces are not smaller than this and only a few are read ahead.
+export const STREAM_CHUNK_BYTES = 4 * 1024 * 1024;
+const READ_AHEAD = 3; // pieces fetched in parallel ahead of the one being played
+const MAX_CACHED_PIECES = 32; // ~128 MB across all videos
 
 interface FileInfo {
   size: number;
@@ -38,7 +39,7 @@ function piece(fileId: string, index: number): Promise<Uint8Array> {
   return p;
 }
 
-/** Bytes from `start` to the end of the 2 MB piece that holds it (or `end`, if sooner). */
+/** Bytes from `start` to the end of the 4 MB piece that holds it (or `end`, if sooner). */
 export async function readVideoRange(
   fileId: string,
   start: number,
