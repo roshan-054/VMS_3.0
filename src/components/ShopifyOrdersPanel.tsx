@@ -8,6 +8,7 @@ import {
   ShopifyOrder, ShopifyOrdersResult, SHOPIFY_ORDERS_EVENT, fetchShopifyOrders, getCachedShopifyOrders,
   itemsMissingGtin, shopifyItemsToManifest, syncShopifyNow,
 } from '../lib/shopify';
+import { DateRangePicker } from './DateRangePicker';
 import { ShopifyOrderFilters, NO_FILTERS, filterShopifyOrders, shopifyPaymentLabel } from '../lib/shopifyFilters';
 
 interface Props {
@@ -77,7 +78,8 @@ export const ShopifyOrdersPanel: React.FC<Props> = ({ manifests, packers, curren
     }
     return [...m.entries()].sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]));
   }, [waiting]);
-  const activeCount = (Object.keys(NO_FILTERS) as (keyof ShopifyOrderFilters)[]).filter((k) => String(filters[k]).trim() !== '').length;
+  // The two ends of the date range are one filter.
+  const activeCount = [filters.query, filters.from || filters.to, filters.payment, filters.lines, filters.sku].filter((v) => v.trim() !== '').length;
   const filtered = activeCount > 0;
   // A filter that is in use gets a blue outline, so it is clear what is narrowing the list.
   const fieldOn = (v: string) => (v.trim() ? `${field} !bg-blue-50 !border-blue-500 ring-1 ring-blue-500 font-semibold text-blue-900` : field);
@@ -183,12 +185,7 @@ export const ShopifyOrdersPanel: React.FC<Props> = ({ manifests, packers, curren
           <input id="shopify-orders-search" type="text" value={filters.query} onChange={(e) => setF({ query: e.target.value })} placeholder="Order ID, SKU or product"
             className={`pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs w-56 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 ${filters.query.trim() ? '!bg-blue-50 !border-blue-500 ring-1 ring-blue-500' : ''}`} />
         </div>
-        <label className="inline-flex items-center gap-1 text-[11px] text-slate-500">From
-          <input id="shopify-filter-from" type="date" value={filters.from} max={filters.to || undefined} onChange={(e) => setF({ from: e.target.value })} className={fieldOn(filters.from)} />
-        </label>
-        <label className="inline-flex items-center gap-1 text-[11px] text-slate-500">To
-          <input id="shopify-filter-to" type="date" value={filters.to} min={filters.from || undefined} onChange={(e) => setF({ to: e.target.value })} className={fieldOn(filters.to)} />
-        </label>
+        <DateRangePicker id="shopify-filter-dates" from={filters.from} to={filters.to} onChange={setF} className={fieldOn(filters.from || filters.to)} />
         <select id="shopify-filter-payment" value={filters.payment} onChange={(e) => setF({ payment: e.target.value as ShopifyOrderFilters['payment'] })} className={fieldOn(filters.payment)}>
           <option value="">COD and Prepaid</option>
           <option value="COD">COD only</option>
