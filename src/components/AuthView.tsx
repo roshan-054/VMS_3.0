@@ -157,6 +157,14 @@ export const AuthView: React.FC<AuthViewProps> = ({
             <h2 className="text-base font-semibold text-slate-800 text-center">
               {isSignup ? 'Create Operator / Admin Account' : 'Sign In with ID & Password'}
             </h2>
+            {/* Says plainly what this page is. Google Safe Browsing flagged the site as deceptive
+                (Dec 2026): a password form under a logo with nothing saying whose form it is. */}
+            <p id="auth-purpose" className="mt-1.5 text-xs text-slate-600 text-center leading-relaxed">
+              Private staff tool for recording order packing videos.{' '}
+              {isSignup
+                ? 'Choose a new password only for this tool. Do not reuse your Google, email or bank password.'
+                : 'Use only the ID and password created in this tool, never your Google, email or bank password.'}
+            </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -201,6 +209,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
+                  autoComplete={isSignup ? 'new-password' : 'current-password'}
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
