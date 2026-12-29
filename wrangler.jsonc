@@ -1,0 +1,9 @@
+{
+	// Cloudflare serves the finished pages as plain files; there is no server code.
+	"name": "vms-3-0",
+	"compatibility_date": "2026-12-01",
+	"workers_dev": true,
+	"preview_urls": false,
+	"build": { "command": "npx vite build" },
+	"assets": { "directory": "./dist" }
+}
