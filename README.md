@@ -60,3 +60,7 @@ npm run build      # static app in dist/ and dist/server.cjs
 
 `backend/tests/gas-harness.cjs` runs the real `Code.gs` under Node with in-memory Sheets,
 Properties and Cache, so backend behaviour can be tested without Google.
+
+## Cloudflare
+
+Cloudflare Workers also serves the app, from the same `main` branch. `wrangler.jsonc` holds the settings and the build command, and the project name in Cloudflare must be the `name` in it.
