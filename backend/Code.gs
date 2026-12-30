@@ -8257,6 +8257,35 @@ function shopifyLastResult_() {
   try { return JSON.parse(scriptProps_().getProperty('SHOPIFY_LAST_RESULT') || 'null'); } catch (_) { return null; }
 }
 
+/**
+ * Why Shopify gave no access token, with the fix. Shopify answers HTTP 400 for several different
+ * problems (app not installed, unknown client ID, wrong secret), as JSON or as an HTML page, so
+ * the error code in the answer decides, never the HTTP status alone.
+ */
+function shopifyTokenError_(code, body, text, c) {
+  const plain = String(text || '').replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  let why = body ? [body.error, body.error_description].filter(function(x) { return x && typeof x === 'string'; }).join(': ') : '';
+  why = why || plain;
+  // Never repeat the secret, should Shopify ever echo the request.
+  if (c.clientSecret) why = why.split(c.clientSecret).join('[secret]');
+  why = why.slice(0, 200);
+  const all = why + ' ' + plain;
+  const tail = ' (Shopify said: ' + (why || 'no reason') + ', HTTP ' + code + ')';
+  if (/app_not_installed|not installed on this shop/i.test(all)) {
+    return 'The Shopify app is not installed on ' + c.shop + '. Open the Dev Dashboard > your app > Install app, choose this store, then press Test connection in Settings > Shopify orders.' + tail;
+  }
+  if (/shop_not_permitted/i.test(all)) {
+    return 'Shopify refused the app for this store. Create the app in the Dev Dashboard of the same Shopify organization as the store, install it on the store, then try again.' + tail;
+  }
+  if (/application_cannot_be_found/i.test(all)) {
+    return 'Shopify does not know this client ID. The app may have been deleted, or the ID belongs to another app. Copy the client ID and secret from the Dev Dashboard > your app > Settings into Settings > Shopify orders.' + tail;
+  }
+  if (/invalid_client|client[_ ]secret/i.test(all) || code === 401) {
+    return 'Shopify did not accept the client ID and secret. The secret may have been changed in Shopify. Copy both again from the Dev Dashboard > your app > Settings into Settings > Shopify orders.' + tail;
+  }
+  return 'Could not get a Shopify access token.' + tail;
+}
+
 /** An Admin API access token: the saved one, or a 24-hour one from the client credentials grant. */
 function shopifyAccessToken_(c, forceNew) {
   if (c.adminToken) return c.adminToken;
@@ -8278,14 +8307,7 @@ function shopifyAccessToken_(c, forceNew) {
   let body = null;
   try { body = JSON.parse(text); } catch (_) { body = null; }
   if (code >= 300 || !body || !body.access_token) {
-    const why = body ? String(body.error_description || body.error || '') : String(text || '').slice(0, 200);
-    if (/shop_not_permitted/i.test(why + text)) {
-      throw new Error('Shopify refused the app for this store. Create the app in the Dev Dashboard of the same Shopify organization as the store, install it on the store, then try again.');
-    }
-    if (code === 400 || code === 401 || /invalid_client|client/i.test(why)) {
-      throw new Error('Shopify did not accept the client ID and secret (HTTP ' + code + '). Copy them again from the Dev Dashboard > your app > Settings.');
-    }
-    throw new Error('Could not get a Shopify access token (HTTP ' + code + ')' + (why ? ': ' + why : '.'));
+    throw new Error(shopifyTokenError_(code, body, text, c));
   }
   const exp = Date.now() + Math.max(600, Number(body.expires_in) || 86399) * 1000;
   try { props.setProperty('SHOPIFY_TOKEN_CACHE', JSON.stringify({ t: body.access_token, exp: exp, shop: c.shop, id: c.clientId })); } catch (_) {}

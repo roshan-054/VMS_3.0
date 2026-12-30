@@ -42,8 +42,9 @@ function fakeShopify(rt, state) {
   rt.sandbox.UrlFetchApp = {
     fetch(url, opt) {
       state.calls.push({ url, opt });
-      const resp = (code, body) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(body) });
+      const resp = (code, body) => ({ getResponseCode: () => code, getContentText: () => (typeof body === 'string' ? body : JSON.stringify(body)) });
       if (/\/admin\/oauth\/access_token$/.test(url)) {
+        if (state.tokenError) return resp(state.tokenError[0], state.tokenError[1]);
         if (opt.payload.client_secret !== 'right-secret') return resp(400, { error: 'invalid_client' });
         state.tokens = (state.tokens || 0) + 1;
         return resp(200, { access_token: 'tok-' + state.tokens, scope: 'read_orders', expires_in: 86399 });
@@ -129,6 +130,38 @@ test('test connection reports a wrong client secret clearly', () => {
   assert.equal(ok.success, true, ok.error);
   assert.equal(ok.shopName, 'Paraayan');
   assert.equal(ok.latestOrder, '#OD-1');
+});
+
+test('each reason Shopify gives for refusing a token gets its own fix', () => {
+  const { rt, state, sue } = setupRuntime();
+  rt.call('saveShopifySettings', { token: sue, shop: 'teststore', clientId: 'cid', clientSecret: 'right-secret' });
+  const why = (code, body) => { state.tokenError = [code, body]; return rt.call('testShopifyConnection', { token: sue }).error; };
+  const html = '<html><head><style>p{color:red}</style></head><body><h1>Oauth error app_not_installed: The application is not installed on this shop.</h1></body></html>';
+  for (const body of [html, { error: 'app_not_installed', error_description: 'The application is not installed on this shop.' }]) {
+    const e = why(400, body);
+    assert.match(e, /not installed on teststore\.myshopify\.com/);
+    assert.doesNotMatch(e, /did not accept|<|color:red/);
+  }
+  assert.match(why(400, { error: 'application_cannot_be_found' }), /does not know this client ID/);
+  assert.match(why(400, { error: 'shop_not_permitted' }), /same Shopify organization/);
+  assert.match(why(401, ''), /did not accept the client ID and secret/);
+  const other = why(400, { error: 'something_new', error_description: 'odd right-secret' });
+  assert.match(other, /something_new: odd \[secret\], HTTP 400/);
+  assert.doesNotMatch(other, /did not accept|right-secret/);
+});
+
+test('after days of refused sign-ins the sync carries on from where it stopped', () => {
+  const { rt, state, sue } = setupRuntime();
+  rt.call('saveShopifySettings', { token: sue, shop: 'teststore', clientId: 'cid', clientSecret: 'right-secret' });
+  rt.call('saveShopifySettings', { token: sue, enabled: true });
+  assert.equal(rt.call('shopifySyncNow', { token: sue, force: true }).success, true);
+  const cursor = rt.call('getShopifySettings', { token: sue }).cursor;
+  assert.ok(cursor);
+  rt.call('saveShopifySettings', { token: sue, clientSecret: 'rotated-away' });
+  assert.equal(rt.call('shopifySyncNow', { token: sue, force: true }).success, false);
+  rt.call('saveShopifySettings', { token: sue, shop: 'teststore', clientId: 'cid', clientSecret: 'right-secret' });
+  assert.equal(rt.call('getShopifySettings', { token: sue }).cursor, cursor);
+  assert.equal(rt.call('shopifySyncNow', { token: sue, force: true }).success, true);
 });
 
 test('sync saves open orders with shippable items, matches SKUs to GTINs and skips old shipped/cancelled ones', () => {
